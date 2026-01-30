@@ -1,0 +1,45 @@
+{
+  "main": "index.html",
+  "logo": "logo.png",
+  "preload": "preload/services.js",
+  "development": {
+    "main": "http://localhost:5173"
+  },
+  "officialWebsite": "",
+  "features": [
+    {
+      "code": "tarot",
+      "explain": "神秘塔罗 - 多种牌阵，每日一卡，AI智能解读。工作困惑时抽张牌，聆听内心声音，揭示命运指引。",
+      "cmds": [
+        "塔罗",
+        "占卜",
+        "抽卡",
+        "运势",
+        "命理"
+      ]
+    },
+    {
+      "code": "library",
+      "explain": "塔罗牌库 - 查阅所有塔罗牌含义",
+      "cmds": [
+        "牌库",
+        "card"
+      ]
+    },
+    {
+      "code": "rules",
+      "explain": "使用规则 - 塔罗牌规则介绍",
+      "cmds": [
+        "规则"
+      ]
+    },
+    {
+      "code": "history",
+      "explain": "历史记录 - 查看抽取记录",
+      "cmds": [
+        "历史",
+        "记录"
+      ]
+    }
+  ]
+}
