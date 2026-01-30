@@ -71,6 +71,14 @@ function close() {
 <style scoped>
 /* 模态框基础样式已提取到 design-system.css */
 
+/* 卡牌详情弹窗特殊样式 */
+.modal-content {
+  max-width: 600px;
+  width: 90%;
+  max-height: 85vh;
+  overflow-y: auto;
+}
+
 .detail-header {
   display: flex;
   gap: 20px;
@@ -115,6 +123,28 @@ function close() {
   display: flex;
   flex-direction: column;
   gap: 15px;
+  max-height: 60vh;
+  /* overflow-y: auto; */
+  padding-right: 8px;
+}
+
+/* 自定义滚动条样式 */
+.detail-meanings::-webkit-scrollbar {
+  width: 6px;
+}
+
+.detail-meanings::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 3px;
+}
+
+.detail-meanings::-webkit-scrollbar-thumb {
+  background: rgba(243, 156, 18, 0.3);
+  border-radius: 3px;
+}
+
+.detail-meanings::-webkit-scrollbar-thumb:hover {
+  background: rgba(243, 156, 18, 0.5);
 }
 
 .meaning-block {
@@ -142,6 +172,11 @@ function close() {
 @media (max-width: 480px) {
   .modal-content {
     padding: 20px;
+    max-height: 90vh;
+  }
+
+  .detail-meanings {
+    max-height: 50vh;
   }
 
   .detail-header {

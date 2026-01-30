@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, onUnmounted, computed } from 'vue'
 import { getRandomCards } from '../api/tarot.js'
 import { getDailyCard, saveDailyCard, hasDrawnToday, getDailyAIReading, saveDailyAIReading } from '../utils/storage.js'
 import { generateAIReading } from '../utils/ai.js'
@@ -7,20 +7,25 @@ import { aiAvailable as globalAIAvailable } from '../utils/aiState.js'
 import { getDailyAIEnabled, getAIModel, getAIDepth } from '../utils/aiSettings.js'
 import { onLanguageChanged, getLanguage } from '../utils/language.js'
 import { getTypeName, getCardImageUrl } from '../utils/cardHelpers.js'
-import { showInfo, showError, showWarning } from '../utils/useToast.js'
+import { renderMarkdown } from '../utils/markdown.js'
+import { showError } from '../utils/useToast.js'
+import ShareModal from './ShareModal.vue'
 
 const loading = ref(true)
 const phase = ref('check') // check, draw, result
 const card = ref(null)
 const currentLang = ref(getLanguage())
+const showShareModal = ref(false)
 
 // AI解读相关
 const aiReading = ref('')
+const aiStreamingContent = ref('') // 流式输出内容
 const aiLoading = ref(false)
 const aiError = ref('')
 const showAISection = ref(false)
 const aiReadingTime = ref('')
 const isRetrying = ref(false)
+const isStreaming = ref(false) // 是否正在流式输出
 
 // 监听语言变化
 let unbindLanguageChanged
@@ -31,6 +36,12 @@ onMounted(async () => {
   })
 
   await checkDailyStatus()
+})
+
+onUnmounted(() => {
+  if (unbindLanguageChanged) {
+    unbindLanguageChanged()
+  }
 })
 
 async function checkDailyStatus() {
@@ -66,57 +77,64 @@ async function loadCachedAIReading() {
  */
 async function startAIReading() {
   if (!globalAIAvailable.value) {
-    aiError.value = 'AI服务不可用'
-    showAISection.value = false
-    showWarning('⚠️ AI服务不可用，请确保已配置AI服务')
+    showError('❌ uTools AI 服务不可用，请确保已安装并启用 uTools AI 插件', 4000)
     return
   }
 
   if (!card.value) {
-    showWarning('⚠️ 没有可解读的卡牌')
     return
   }
 
   if (aiLoading.value) {
-    showInfo('⏳ AI正在解读中，请稍候...')
     return
   }
-
-  showInfo('🔮 开始AI解读，请稍候...', 2000)
 
   aiLoading.value = true
   aiError.value = ''
   isRetrying.value = false
   showAISection.value = true
+  isStreaming.value = true
+  aiStreamingContent.value = '' // 重置流式内容
 
   try {
     const model = await getAIModel()
     const depth = await getAIDepth()
 
-    // 调用每日一卡专用AI解读
-    const result = await generateAIReading({
+    // 调用每日一卡专用AI解读，支持流式输出
+    await generateAIReading({
       cards: [card.value],
       question: '今日运势',
       spreadName: '每日一卡',
       questionType: '综合',
       depth: depth,
       model: model,
-      isDailyCard: true  // 标记为每日一卡模式
+      isDailyCard: true,  // 标记为每日一卡模式
+      onStream: (data) => {
+        // 流式回调
+        if (data.content) {
+          aiStreamingContent.value = data.content
+        }
+        if (data.isStreaming === false) {
+          // 流式输出完成
+          isStreaming.value = false
+          aiReading.value = data.content
+          aiReadingTime.value = new Date().toLocaleString('zh-CN')
+
+          // 保存AI解读缓存
+          saveDailyAIReading({
+            content: data.content,
+            model: model
+          })
+        }
+      }
     })
 
-    aiReading.value = result.content
-    aiReadingTime.value = new Date().toLocaleString('zh-CN')
-    showAISection.value = true
-
-    // 保存AI解读缓存
-    await saveDailyAIReading({
-      content: result.content,
-      model: model
-    })
+    // 流式输出会在回调中处理，这里不需要额外处理
+    // generateAIReading 已经通过 onStream 回调处理了所有情况
   } catch (error) {
     console.error('AI解读失败:', error)
     aiError.value = error.message || 'AI解读失败'
-    showError('❌ ' + (error.message || 'AI解读失败'), 4000)
+    isStreaming.value = false
   } finally {
     aiLoading.value = false
   }
@@ -145,10 +163,23 @@ async function drawCard() {
       await startAIReading()
     }
   } catch (error) {
+    console.error('获取卡牌失败:', error)
     showError('获取卡牌失败，请检查网络连接')
   } finally {
     loading.value = false
   }
+}
+
+// 打开分享弹窗
+function openShareModal() {
+  if (card.value) {
+    showShareModal.value = true
+  }
+}
+
+// 关闭分享弹窗
+function closeShareModal() {
+  showShareModal.value = false
 }
 
 function getDailyMessage() {
@@ -229,22 +260,33 @@ function getDailyMessage() {
         <!-- AI解读区域 -->
         <div class="ai-reading-section" v-if="phase === 'result'">
           <div class="ai-header">
-            <h3>🤖 AI 智能解读</h3>
+            <div class="header-title">
+              <h3>🤖 AI 智能解读</h3>
+              <!-- loading 状态移到标题后面 -->
+              <div v-if="aiLoading && !isStreaming" class="loading-inline">
+                <div class="loading-spinner-inline"></div>
+                <span class="loading-text">解读中...</span>
+              </div>
+            </div>
             <span v-if="aiReadingTime && !aiLoading" class="reading-time">
               解读时间：{{ aiReadingTime }}
             </span>
           </div>
 
-          <!-- AI加载中 -->
-          <div v-if="aiLoading" class="ai-loading">
-            <div class="loading-spinner"></div>
-            <p>{{ isRetrying ? '重新请求AI解读中...' : 'AI正在解读今日运势...' }}</p>
-            <p class="loading-hint">这可能需要几秒钟，请耐心等待</p>
+          <!-- AI流式输出（进行中） -->
+          <div v-if="isStreaming && aiStreamingContent" class="streaming-content">
+            <div class="markdown-body streaming-text" v-html="renderMarkdown(aiStreamingContent)"></div>
+            <div class="streaming-cursor"></div>
           </div>
 
-          <!-- AI解读内容 -->
+          <!-- AI解读内容（完成后显示） -->
           <div v-else-if="aiReading" class="ai-content">
-            <div class="markdown-body" v-html="aiReading.replace(/\n/g, '<br>')"></div>
+            <div class="markdown-body" v-html="renderMarkdown(aiReading)"></div>
+
+            <!-- 免责声明 -->
+            <div class="ai-disclaimer">
+              <p>⚠️ <strong>温馨提示：</strong>AI 解读仅供娱乐和自我反思，不能替代专业建议（如医疗、法律、财务等）。请理性看待，如有重要决策请咨询相关专业人士。</p>
+            </div>
 
             <!-- 重新解读按钮 -->
             <div class="ai-actions">
@@ -271,8 +313,24 @@ function getDailyMessage() {
         <div class="daily-affirmation">
           <p>💫 {{ currentLang === 'zh' ? '愿今日的指引为你带来力量和智慧' : 'May today\'s guidance bring you strength and wisdom' }}</p>
         </div>
+
+        <!-- 分享按钮 -->
+        <div class="share-section" v-if="card && phase === 'result'">
+          <button class="btn-share" @click="openShareModal">
+            <span class="share-icon">📤</span>
+            <span>{{ currentLang === 'zh' ? '分享今日运势' : 'Share' }}</span>
+          </button>
+        </div>
       </div>
     </div>
+
+    <!-- 分享弹窗 -->
+    <ShareModal
+      v-if="showShareModal && card"
+      :card="card"
+      :spreadName="currentLang === 'zh' ? '每日一牌' : 'Daily Card'"
+      @close="closeShareModal"
+    />
   </div>
 </template>
 
@@ -576,7 +634,18 @@ function getDailyMessage() {
   gap: 10px;
 }
 
-.ai-header h3 {
+.ai-header {
+  margin-bottom: 20px;
+}
+
+.header-title {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  margin-bottom: 15px;
+}
+
+.header-title h3 {
   margin: 0;
   font-size: 1.3em;
   background: var(--primary-gradient);
@@ -591,35 +660,34 @@ function getDailyMessage() {
   font-style: italic;
 }
 
-/* AI加载状态 */
-.ai-loading {
-  text-align: center;
-  padding: 30px 20px;
+/* Loading 内联样式 */
+.loading-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: rgba(243, 156, 18, 0.1);
+  border-radius: 15px;
+  border: 1px solid rgba(243, 156, 18, 0.2);
 }
 
-.ai-loading .loading-spinner {
-  width: 50px;
-  height: 50px;
-  border: 4px solid rgba(243, 156, 18, 0.2);
+.loading-spinner-inline {
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(243, 156, 18, 0.3);
   border-top-color: #f39c12;
   border-radius: 50%;
-  animation: spin 1s linear infinite;
-  margin: 0 auto 20px;
+  animation: spin-inline 0.8s linear infinite;
 }
 
-@keyframes spin {
+@keyframes spin-inline {
   to { transform: rotate(360deg); }
 }
 
-.ai-loading p {
-  margin: 10px 0;
-  opacity: 0.9;
-}
-
-.loading-hint {
-  font-size: 0.9em;
-  opacity: 0.7;
-  font-style: italic;
+.loading-text {
+  font-size: 13px;
+  color: #f39c12;
+  font-weight: 500;
 }
 
 /* AI内容 */
@@ -639,6 +707,63 @@ function getDailyMessage() {
 }
 
 /* Markdown样式已提取到 design-system.css 中的 .markdown-body 类 */
+
+/* 流式输出内容 */
+.streaming-content {
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 12px;
+  padding: 20px;
+  margin: 20px 0;
+  text-align: left;
+  border: 1px solid rgba(243, 156, 18, 0.2);
+}
+
+.streaming-text {
+  font-size: 15px;
+  line-height: 1.8;
+  color: rgba(255, 255, 255, 0.95);
+  white-space: pre-wrap;
+}
+
+.streaming-cursor {
+  display: inline-block;
+  width: 8px;
+  height: 18px;
+  background: #f39c12;
+  margin-left: 4px;
+  animation: blink 1s step-end infinite;
+  vertical-align: middle;
+}
+
+@keyframes blink {
+  0%, 50% {
+    opacity: 1;
+  }
+  51%, 100% {
+    opacity: 0;
+  }
+}
+
+/* AI免责声明 */
+.ai-disclaimer {
+  margin-top: 20px;
+  padding: 12px 16px;
+  background: rgba(243, 156, 18, 0.08);
+  border: 1px solid rgba(243, 156, 18, 0.25);
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.ai-disclaimer p {
+  margin: 0;
+}
+
+.ai-disclaimer strong {
+  color: #f39c12;
+  font-weight: 600;
+}
 
 .ai-actions {
   margin-top: 20px;
@@ -663,6 +788,39 @@ function getDailyMessage() {
   border-color: rgba(46, 204, 113, 0.6);
   transform: translateY(-2px);
   box-shadow: 0 4px 15px rgba(46, 204, 113, 0.3);
+}
+
+/* 分享按钮区域 */
+.share-section {
+  margin-top: 30px;
+  text-align: center;
+}
+
+.btn-share {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 24px;
+  font-size: 14px;
+  font-weight: 500;
+  background: rgba(52, 152, 219, 0.15);
+  border: 1px solid rgba(52, 152, 219, 0.3);
+  border-radius: 20px;
+  color: rgba(255, 255, 255, 0.95);
+  cursor: pointer;
+  transition: all 0.3s;
+  backdrop-filter: blur(10px);
+}
+
+.btn-share:hover {
+  background: rgba(52, 152, 219, 0.25);
+  border-color: rgba(52, 152, 219, 0.5);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 15px rgba(52, 152, 219, 0.3);
+}
+
+.share-icon {
+  font-size: 16px;
 }
 
 .ai-warning {

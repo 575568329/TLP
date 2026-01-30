@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { generateAIReading, getQuestionTypes, getDepthLevels } from '../utils/ai.js'
 import { aiAvailable as globalAIAvailable, aiModels as globalAIModels } from '../utils/aiState.js'
 
@@ -42,6 +42,10 @@ onMounted(() => {
   if (availableModels.value.length > 0 && !selectedModel.value) {
     selectedModel.value = availableModels.value[0].id
   }
+})
+
+onUnmounted(() => {
+  // 清理工作（如果将来需要）
 })
 
 // 显示Toast提示
@@ -115,6 +119,10 @@ async function startAIReading() {
     })
   } catch (error) {
     console.error('AI解读失败:', error)
+    // 如果是静默超时，不显示错误提示
+    if (error.message === '__SILENT_TIMEOUT__') {
+      return
+    }
     emit('readingError', {
       message: error.message || 'AI解读失败，请稍后重试',
       toast: true,

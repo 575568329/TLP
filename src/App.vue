@@ -14,6 +14,9 @@ import './styles/design-system.css'
 const route = ref('')
 const enterAction = ref({})
 
+// 打赏弹窗状态
+const showDonateModal = ref(false)
+
 // 初始化主题
 initTheme()
 
@@ -82,6 +85,21 @@ onMounted(async () => {
 function handleNavigate(newRoute) {
   route.value = newRoute
 }
+
+// 打赏弹窗控制
+function openDonateModal() {
+  showDonateModal.value = true
+}
+
+function closeDonateModal() {
+  showDonateModal.value = false
+}
+
+// 处理打赏图片加载失败
+function handleDonateImageError(event) {
+  event.target.style.display = 'none'
+  if (import.meta.env.DEV) console.error('打赏图片加载失败')
+}
 </script>
 
 <template>
@@ -109,10 +127,161 @@ function handleNavigate(newRoute) {
     <BottomNav
       :currentRoute="route"
       @navigate="handleNavigate"
+      @openDonate="openDonateModal"
     />
+
+    <!-- 打赏弹窗 -->
+    <div v-if="showDonateModal" class="modal-overlay" @click="closeDonateModal">
+      <div class="modal-content donate-modal" @click.stop>
+        <button class="modal-close-btn" @click="closeDonateModal">×</button>
+
+        <h2>💖 感谢支持</h2>
+        <p class="donate-subtitle">您的支持是我持续开发的动力</p>
+
+        <div class="donate-image-container">
+          <img src="/img/zs.png" alt="打赏二维码" class="donate-qr-code" @error="handleDonateImageError">
+        </div>
+
+        <div class="donate-tips">
+          <p>🙏 微信扫码打赏</p>
+          <p class="donate-note">任意金额，感谢支持！</p>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <style>
 /* App 级别样式已迁移到 design-system.css */
+
+/* 打赏弹窗样式 */
+.modal-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 2000;
+  backdrop-filter: blur(5px);
+  animation: fadeIn 0.3s ease;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.modal-content {
+  background: linear-gradient(135deg, #2c3e50 0%, #1a1a2e 100%);
+  border-radius: 20px;
+  padding: 30px;
+  max-width: 400px;
+  width: 90%;
+  position: relative;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5),
+              0 0 40px rgba(243, 156, 18, 0.2);
+  border: 1px solid rgba(243, 156, 18, 0.3);
+  animation: slideIn 0.3s ease;
+}
+
+@keyframes slideIn {
+  from {
+    transform: translateY(-30px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.modal-close-btn {
+  position: absolute;
+  top: 15px;
+  right: 15px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(231, 76, 60, 0.2);
+  color: rgba(231, 76, 60, 0.9);
+  font-size: 20px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.3s;
+}
+
+.modal-close-btn:hover {
+  background: rgba(231, 76, 60, 0.3);
+  transform: rotate(90deg);
+}
+
+.donate-modal h2 {
+  margin: 0 0 10px 0;
+  text-align: center;
+  font-size: 28px;
+  color: #f39c12;
+}
+
+.donate-subtitle {
+  text-align: center;
+  color: rgba(255, 255, 255, 0.7);
+  margin-bottom: 25px;
+  font-size: 14px;
+}
+
+.donate-image-container {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 20px;
+  background: rgba(255, 255, 255, 0.05);
+  padding: 20px;
+  border-radius: 15px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.donate-qr-code {
+  width: 200px;
+  height: 200px;
+  object-fit: contain;
+  border-radius: 10px;
+}
+
+.donate-tips {
+  text-align: center;
+}
+
+.donate-tips p {
+  margin: 8px 0;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.donate-tips p:first-child {
+  font-size: 16px;
+  font-weight: 600;
+  color: #f39c12;
+}
+
+.donate-note {
+  font-size: 13px !important;
+  opacity: 0.7;
+}
+
+/* 移动端优化 */
+@media (max-width: 480px) {
+  .donate-qr-code {
+    width: 180px;
+    height: 180px;
+  }
+}
 </style>

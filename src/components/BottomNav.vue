@@ -8,23 +8,24 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['navigate'])
+const emit = defineEmits(['navigate', 'openDonate'])
 
 const activeTab = ref(props.currentRoute)
 const showLabel = ref(false) // 默认不显示标签
 
 // 监听路由变化
-let unbindRouteChanged
+let routeChangeHandler = null
 
 onMounted(() => {
-  unbindRouteChanged = window.addEventListener('switch-route', (event) => {
+  routeChangeHandler = (event) => {
     activeTab.value = event.detail
-  })
+  }
+  window.addEventListener('switch-route', routeChangeHandler)
 })
 
 onUnmounted(() => {
-  if (unbindRouteChanged) {
-    window.removeEventListener('switch-route', unbindRouteChanged)
+  if (routeChangeHandler) {
+    window.removeEventListener('switch-route', routeChangeHandler)
   }
 })
 
@@ -33,6 +34,10 @@ function handleNavigate(route) {
   emit('navigate', route)
   // 触发路由切换事件
   window.dispatchEvent(new CustomEvent('switch-route', { detail: route }))
+}
+
+function handleDonateClick() {
+  emit('openDonate')
 }
 
 // 导航项配置
@@ -83,6 +88,15 @@ const navItems = [
         <span class="nav-icon">{{ item.icon }}</span>
         <span v-if="showLabel" class="nav-label">{{ item.label }}</span>
         <div v-if="activeTab === item.key" class="active-indicator"></div>
+      </button>
+
+      <!-- 打赏按钮 -->
+      <button
+        class="nav-item donate-btn"
+        @click="handleDonateClick"
+        title="打赏支持"
+      >
+        <span class="nav-icon">👍</span>
       </button>
     </div>
   </nav>
@@ -180,6 +194,25 @@ const navItems = [
   border-radius: 50%;
   box-shadow: 0 0 8px rgba(243, 156, 18, 0.8);
   animation: pulse 2s ease-in-out infinite;
+}
+
+/* 打赏按钮 */
+.donate-btn {
+  background: rgba(231, 76, 60, 0.15) !important;
+}
+
+.donate-btn:hover {
+  background: rgba(231, 76, 60, 0.25) !important;
+  box-shadow: 0 0 15px rgba(231, 76, 60, 0.3) !important;
+}
+
+.donate-btn .nav-icon {
+  opacity: 0.9;
+}
+
+.donate-btn:hover .nav-icon {
+  opacity: 1;
+  filter: drop-shadow(0 0 8px rgba(231, 76, 60, 0.6));
 }
 
 @keyframes pulse {

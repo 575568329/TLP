@@ -1,5 +1,5 @@
 <script setup>
-import { nextTick, ref } from 'vue'
+import { ref } from 'vue'
 import { getCardImageUrl } from '../utils/cardHelpers.js'
 import { renderMarkdown } from '../utils/markdown.js'
 
@@ -22,18 +22,9 @@ const emit = defineEmits(['cardClick'])
 
 const streamingContentRef = ref(null)
 
-// 自动滚动到底部
-const scrollToBottom = () => {
-  nextTick(() => {
-    if (streamingContentRef.value) {
-      streamingContentRef.value.scrollTop = streamingContentRef.value.scrollHeight
-    }
-  })
-}
-
-// 监听流式内容变化
+// 监听流式内容变化（不再自动滚动）
 const updateStreamingContent = () => {
-  scrollToBottom()
+  // 不再自动滚动
 }
 
 defineExpose({
@@ -110,6 +101,11 @@ defineExpose({
       <!-- AI解读内容（完成后显示） -->
       <div v-if="!aiReading.isStreaming && (aiReading.content || aiReading.streamingContent)" class="ai-content-result">
         <div class="ai-text-result markdown-body" v-html="renderMarkdown(aiReading.content || aiReading.streamingContent)"></div>
+
+        <!-- 免责声明 -->
+        <div class="ai-result-disclaimer">
+          <p>⚠️ <strong>温馨提示：</strong>AI 解读仅供娱乐和自我反思，不能替代专业建议（如医疗、法律、财务等）。请理性看待，如有重要决策请咨询相关专业人士。</p>
+        </div>
 
         <!-- 错误提示（如果存在，但不影响内容显示） -->
         <div v-if="aiReading.hasError && aiReading.error" class="ai-result-warning">
@@ -273,8 +269,6 @@ defineExpose({
   padding: 20px;
   margin: 20px 0;
   text-align: left;
-  max-height: 300px;
-  overflow-y: auto;
   border: 1px solid rgba(243, 156, 18, 0.2);
 }
 
@@ -330,6 +324,27 @@ defineExpose({
   opacity: 0.95;
   font-size: 1.05em;
   white-space: normal;
+}
+
+/* AI免责声明 */
+.ai-result-disclaimer {
+  margin-top: 20px;
+  padding: 12px 16px;
+  background: rgba(243, 156, 18, 0.08);
+  border: 1px solid rgba(243, 156, 18, 0.25);
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.ai-result-disclaimer p {
+  margin: 0;
+}
+
+.ai-result-disclaimer strong {
+  color: #f39c12;
+  font-weight: 600;
 }
 
 /* AI结果警告提示 */

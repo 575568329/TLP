@@ -897,6 +897,16 @@ body {
   border: 2px solid rgba(243, 156, 18, 0.3);
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
   animation: slideUp 0.4s ease;
+
+  /* 优化滚动性能 */
+  -webkit-overflow-scrolling: touch;
+  will-change: scroll-position;
+  transform: translateZ(0);
+}
+
+/* 动画结束后移除 will-change 以节省资源 */
+.modal-content:not(:hover) {
+  will-change: auto;
 }
 
 /* 关闭按钮基础样式 */

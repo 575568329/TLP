@@ -1,7 +1,7 @@
 <script setup>
 import { ref, onMounted, onUnmounted } from 'vue'
 import { getRandomCards, fisherYatesShuffle } from '../api/tarot.js'
-import { saveDrawRecord, getSpreadSelection, saveSpreadSelection } from '../utils/storage.js'
+import { saveDrawRecord, getSpreadSelection, saveSpreadSelection, updateHistoryAIReading } from '../utils/storage.js'
 import { onLanguageChanged, getLanguage } from '../utils/language.js'
 import { getCardImageUrl } from '../utils/cardHelpers.js'
 import { cardImageFileMap } from '../utils/cardImageFileMap.js'
@@ -34,6 +34,7 @@ const deckCardImages = ref([])
 const revealedCount = ref(0)
 const aiModalKey = ref(0)
 const drawResultRef = ref(null)
+const currentRecordId = ref(null) // 当前记录ID，用于更新AI解读
 
 // AI解读相关状态
 const aiReading = ref({
@@ -177,7 +178,8 @@ async function revealCards() {
 // 保存结果并显示
 async function saveResult() {
   const mainCard = selectedCards.value[0] || cards.value[0]
-  await saveDrawRecord(cards.value, mainCard)
+  const record = await saveDrawRecord(cards.value, mainCard)
+  currentRecordId.value = record.id // 保存记录ID
   phase.value = 'result'
 }
 
@@ -289,6 +291,18 @@ function handleAIReadingComplete(data) {
   aiReading.value.loading = false
   aiReading.value.isStreaming = false
   aiReading.value.streamingContent = ''
+
+  // 更新历史记录中的AI解读
+  if (currentRecordId.value) {
+    updateHistoryAIReading(currentRecordId.value, {
+      content: data.content,
+      question: aiReading.value.question,
+      questionType: aiReading.value.questionType,
+      depth: aiReading.value.depth,
+      model: aiReading.value.model,
+      timestamp: new Date().toISOString()
+    })
+  }
 }
 
 // AI解读错误

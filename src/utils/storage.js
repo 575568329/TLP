@@ -20,7 +20,7 @@ function getStorage() {
 /**
  * 保存抽取记录
  */
-export async function saveDrawRecord(cards, selectedCard) {
+export async function saveDrawRecord(cards, selectedCard, aiReading = null) {
   const history = await getHistory()
   const record = {
     id: Date.now(),
@@ -29,16 +29,22 @@ export async function saveDrawRecord(cards, selectedCard) {
     drawnCards: cards.map(card => ({
       name: card.name,
       name_short: card.name_short,
-      type: card.type
+      type: card.type,
+      suit: card.suit,  // 保存suit字段，用于英文数据的小阿尔卡那识别
+      meaning_up: card.meaning_up,
+      meaning_rev: card.meaning_rev,
+      desc: card.desc
     })),
     selectedCard: {
       name: selectedCard.name,
       name_short: selectedCard.name_short,
       type: selectedCard.type,
+      suit: selectedCard.suit,  // 保存suit字段
       meaning_up: selectedCard.meaning_up,
       meaning_rev: selectedCard.meaning_rev,
       desc: selectedCard.desc
-    }
+    },
+    aiReading: aiReading // 添加AI解读内容
   }
   history.unshift(record)
   // 最多保存100条记录
@@ -49,6 +55,21 @@ export async function saveDrawRecord(cards, selectedCard) {
   const storage = getStorage()
   await storage.setItem(STORAGE_KEY, JSON.stringify(history))
   return record
+}
+
+/**
+ * 更新历史记录的AI解读
+ */
+export async function updateHistoryAIReading(recordId, aiReading) {
+  const history = await getHistory()
+  const record = history.find(r => r.id === recordId)
+  if (record) {
+    record.aiReading = aiReading
+    const storage = getStorage()
+    await storage.setItem(STORAGE_KEY, JSON.stringify(history))
+    return record
+  }
+  return null
 }
 
 /**

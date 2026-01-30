@@ -1,11 +1,13 @@
 <script setup>
-import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { ref, onMounted, onUnmounted, computed, reactive } from 'vue'
 import { getHistory, deleteRecord, clearHistory } from '../utils/storage.js'
 import { getLanguage, onLanguageChanged } from '../utils/language.js'
 import { analyzeHistory } from '../utils/statistics.js'
 import { getTypeName } from '../utils/cardHelpers.js'
+import { renderMarkdown } from '../utils/markdown.js'
 import StatisticsPanel from './StatisticsPanel.vue'
 import CalendarView from './CalendarView.vue'
+import { getAllCardsLocal } from '../api/tarot.js'
 
 const history = ref([])
 const loading = ref(true)
@@ -13,6 +15,12 @@ const currentLang = ref(getLanguage())
 const showStatistics = ref(true)
 const viewMode = ref('list') // 'list' 或 'calendar'
 const expandedGroups = ref({}) // 跟踪每个分组的展开状态
+
+// 为每个记录跟踪当前显示的卡片
+const displayedCards = reactive({}) // { recordId: cardObject }
+
+// 完整的卡牌数据缓存
+const fullCardsCache = ref(null)
 
 // 计算统计数据
 const statistics = computed(() => {
@@ -68,11 +76,13 @@ onUnmounted(() => {
 // 加载历史记录
 onMounted(async () => {
   await loadHistory()
+  // 加载完整卡牌数据用于补全旧数据
+  fullCardsCache.value = getAllCardsLocal()
+  loading.value = false
 })
 
 async function loadHistory() {
   history.value = await getHistory()
-  loading.value = false
 }
 
 // 删除单条记录
@@ -89,6 +99,42 @@ async function handleClearAll() {
     await clearHistory()
     await loadHistory()
   }
+}
+
+// 获取记录当前显示的卡片（补全缺失的牌意信息）
+function getDisplayedCard(record) {
+  if (!displayedCards[record.id]) {
+    // 默认显示选中的卡片
+    displayedCards[record.id] = record.selectedCard
+  }
+
+  const card = displayedCards[record.id]
+
+  // 如果卡牌缺少meaning_up或meaning_rev，从完整数据中补全
+  if ((!card.meaning_up || !card.meaning_rev) && fullCardsCache.value) {
+    const fullCard = fullCardsCache.value.find(c => c.name_short === card.name_short)
+    if (fullCard) {
+      return {
+        ...card,
+        meaning_up: card.meaning_up || fullCard.meaning_up,
+        meaning_rev: card.meaning_rev || fullCard.meaning_rev,
+        desc: card.desc || fullCard.desc
+      }
+    }
+  }
+
+  return card
+}
+
+// 点击卡片切换显示
+function handleCardClick(record, card) {
+  displayedCards[record.id] = card
+}
+
+// 检查卡片是否为当前显示的卡片
+function isDisplayedCard(record, card) {
+  const displayed = getDisplayedCard(record)
+  return displayed.name_short === card.name_short
 }
 </script>
 
@@ -170,13 +216,14 @@ async function handleClearAll() {
               </div>
 
               <div class="drawn-cards">
-                <div class="cards-label">抽到的三张牌：</div>
+                <div class="cards-label">抽到的牌：</div>
                 <div class="mini-cards">
                   <div
                     v-for="(card, index) in record.drawnCards"
                     :key="index"
                     class="mini-card"
-                    :class="{ selected: card.name_short === record.selectedCard.name_short }"
+                    :class="{ selected: isDisplayedCard(record, card) }"
+                    @click="handleCardClick(record, card)"
                   >
                     {{ card.name }}
                   </div>
@@ -184,22 +231,33 @@ async function handleClearAll() {
               </div>
 
               <div class="selected-card">
-                <div class="selected-label">✨ 选择的牌：</div>
+                <div class="selected-label">✨ 查看详情：</div>
                 <div class="selected-info">
-                  <h3>{{ record.selectedCard.name }}</h3>
-                  <span class="card-type">{{ getTypeName(record.selectedCard.type, currentLang) }}</span>
+                  <h3>{{ getDisplayedCard(record).name }}</h3>
+                  <span class="card-type">{{ getTypeName(getDisplayedCard(record).type, currentLang) }}</span>
                 </div>
               </div>
 
               <div class="card-meanings">
-                <div class="meaning-item" v-if="record.selectedCard.meaning_up">
+                <div class="meaning-item" v-if="getDisplayedCard(record).meaning_up">
                   <span class="meaning-label">⬆️ 正位：</span>
-                  <span class="meaning-text">{{ record.selectedCard.meaning_up }}</span>
+                  <span class="meaning-text">{{ getDisplayedCard(record).meaning_up }}</span>
                 </div>
-                <div class="meaning-item" v-if="record.selectedCard.meaning_rev">
+                <div class="meaning-item" v-if="getDisplayedCard(record).meaning_rev">
                   <span class="meaning-label">⬇️ 逆位：</span>
-                  <span class="meaning-text">{{ record.selectedCard.meaning_rev }}</span>
+                  <span class="meaning-text">{{ getDisplayedCard(record).meaning_rev }}</span>
                 </div>
+              </div>
+
+              <!-- AI解读内容 -->
+              <div v-if="record.aiReading && record.aiReading.content" class="ai-reading-section">
+                <div class="ai-reading-header">
+                  <span class="ai-icon">🤖</span>
+                  <span class="ai-title">AI 解读</span>
+                  <span v-if="record.aiReading.depth" class="ai-badge">{{ record.aiReading.depth }}</span>
+                  <span v-if="record.aiReading.timestamp" class="ai-time">{{ record.aiReading.timestamp }}</span>
+                </div>
+                <div class="ai-reading-content markdown-body" v-html="renderMarkdown(record.aiReading.content)"></div>
               </div>
             </div>
           </div>
@@ -225,6 +283,7 @@ async function handleClearAll() {
   font-size: 2em;
   margin-bottom: 10px;
   background: linear-gradient(45deg, #f39c12, #e74c3c);
+  background-clip: text;
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
 }
@@ -487,6 +546,13 @@ async function handleClearAll() {
   border-radius: 8px;
   font-size: 13px;
   opacity: 0.8;
+  cursor: pointer;
+  transition: all 0.3s;
+}
+
+.mini-card:hover {
+  background: rgba(243, 156, 18, 0.15);
+  opacity: 1;
 }
 
 .mini-card.selected {
@@ -545,5 +611,58 @@ async function handleClearAll() {
 .meaning-text {
   opacity: 0.9;
   flex: 1;
+}
+
+/* AI解读样式 */
+.ai-reading-section {
+  margin-top: 15px;
+  padding: 15px;
+  background: rgba(243, 156, 18, 0.08);
+  border: 1px solid rgba(243, 156, 18, 0.2);
+  border-radius: 12px;
+}
+
+.ai-reading-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.ai-icon {
+  font-size: 18px;
+}
+
+.ai-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #f39c12;
+}
+
+.ai-badge {
+  margin-left: auto;
+  padding: 4px 10px;
+  background: rgba(155, 89, 182, 0.2);
+  border: 1px solid rgba(155, 89, 182, 0.3);
+  border-radius: 10px;
+  font-size: 11px;
+  color: #9b59b6;
+}
+
+.ai-time {
+  margin-left: 10px;
+  padding: 4px 10px;
+  background: rgba(52, 152, 219, 0.15);
+  border: 1px solid rgba(52, 152, 219, 0.25);
+  border-radius: 10px;
+  font-size: 10px;
+  color: rgba(135, 206, 250, 0.85);
+}
+
+.ai-reading-content {
+  font-size: 14px;
+  line-height: 1.8;
+  opacity: 0.9;
+  word-break: break-word;
 }
 </style>

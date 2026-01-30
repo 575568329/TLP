@@ -1,11 +1,35 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { getElementColor, getElementIcon, getElementName } from '../utils/statistics.js'
+import CardDetailModal from './CardDetailModal.vue'
+import { getAllCardsLocal } from '../api/tarot.js'
+import { getLanguage, onLanguageChanged } from '../utils/language.js'
 
 const props = defineProps({
   statistics: {
     type: Object,
     required: true
+  }
+})
+
+// 卡牌详情弹窗
+const showCardDetail = ref(false)
+const selectedCard = ref(null)
+
+// 当前语言
+const currentLang = ref(getLanguage())
+
+// 监听语言变化
+let unbindLanguageChanged
+onMounted(() => {
+  unbindLanguageChanged = onLanguageChanged((newLang) => {
+    currentLang.value = newLang
+  })
+})
+
+onUnmounted(() => {
+  if (unbindLanguageChanged) {
+    unbindLanguageChanged()
   }
 })
 
@@ -26,6 +50,28 @@ function isSectionExpanded(section) {
   return expandedSections.value[section]
 }
 
+// 获取完整卡牌数据
+async function getFullCardData(nameShort) {
+  const allCards = getAllCardsLocal()
+  return allCards.find(card => card.name_short === nameShort)
+}
+
+// 获取当前语言的卡牌名称
+function getCardName(nameShort) {
+  const allCards = getAllCardsLocal()
+  const card = allCards.find(c => c.name_short === nameShort)
+  return card?.name || nameShort
+}
+
+// 点击卡牌显示详情
+async function handleCardClick(nameShort) {
+  const card = await getFullCardData(nameShort)
+  if (card) {
+    selectedCard.value = card
+    showCardDetail.value = true
+  }
+}
+
 // 计算最大值用于进度条
 const maxElementCount = computed(() => {
   if (!props.statistics?.elementDistribution) return 1
@@ -33,6 +79,18 @@ const maxElementCount = computed(() => {
     ...Object.values(props.statistics.elementDistribution).map(e => e.count)
   )
 })
+
+// 计算趋势图的最大值（用于动态缩放）
+const maxTrendCount = computed(() => {
+  if (!props.statistics?.last7Days) return 1
+  return Math.max(...props.statistics.last7Days.map(d => d.count), 1)
+})
+
+// 计算柱状图高度百分比
+const getTrendHeight = (count) => {
+  const percentage = (count / maxTrendCount.value) * 100
+  return Math.max(percentage, 5) // 最小5%高度
+}
 </script>
 
 <template>
@@ -66,10 +124,11 @@ const maxElementCount = computed(() => {
               v-for="(card, index) in statistics.topCards"
               :key="card.nameShort"
               class="top-card-item"
+              @click="handleCardClick(card.nameShort)"
             >
               <div class="card-rank">{{ index + 1 }}</div>
               <div class="card-info">
-                <div class="card-name">{{ card.nameShort }}</div>
+                <div class="card-name">{{ getCardName(card.nameShort) }}</div>
                 <div class="card-stats">抽中 {{ card.count }} 次</div>
               </div>
               <div class="card-percentage">{{ card.percentage }}%</div>
@@ -127,20 +186,28 @@ const maxElementCount = computed(() => {
               :key="day.date"
               class="trend-bar"
             >
-              <div class="trend-day">{{ day.dayOfWeek }}</div>
+              <div class="trend-day">
+                {{ day.dayOfWeek }}
+                <span v-if="day.count > 0" class="trend-count-inline">{{ day.count }}</span>
+              </div>
               <div class="trend-track">
                 <div
                   class="trend-fill"
-                  :style="{ height: Math.max(day.count * 20, 4) + 'px' }"
-                >
-                  <span v-if="day.count > 0" class="trend-count">{{ day.count }}</span>
-                </div>
+                  :style="{ height: getTrendHeight(day.count) + '%' }"
+                ></div>
               </div>
             </div>
           </div>
         </div>
       </transition>
     </section>
+
+    <!-- 卡牌详情弹窗 -->
+    <CardDetailModal
+      :show="showCardDetail"
+      :card="selectedCard"
+      @close="showCardDetail = false"
+    />
   </div>
 </template>
 
@@ -245,6 +312,13 @@ const maxElementCount = computed(() => {
   padding: 10px;
   background: rgba(0, 0, 0, 0.2);
   border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.3s;
+}
+
+.top-card-item:hover {
+  background: rgba(243, 156, 18, 0.15);
+  transform: translateX(5px);
 }
 
 .card-rank {
@@ -334,8 +408,8 @@ const maxElementCount = computed(() => {
   justify-content: space-between;
   align-items: flex-end;
   gap: 8px;
-  height: 120px;
-  padding-top: 20px;
+  height: 130px;
+  padding: 20px 5px 0;
 }
 
 .trend-bar {
@@ -344,11 +418,26 @@ const maxElementCount = computed(() => {
   flex-direction: column;
   align-items: center;
   gap: 6px;
+  height: 100%;
+  justify-content: flex-end;
 }
 
 .trend-day {
   font-size: 10px;
   opacity: 0.7;
+  order: 1;
+  margin-top: 4px;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 2px;
+}
+
+.trend-count-inline {
+  font-size: 10px;
+  font-weight: bold;
+  color: #f39c12;
+  opacity: 1;
 }
 
 .trend-track {
@@ -358,25 +447,14 @@ const maxElementCount = computed(() => {
   align-items: flex-end;
   justify-content: center;
   min-height: 80px;
+  order: 2;
 }
 
 .trend-fill {
   width: 24px;
   background: linear-gradient(to top, #f39c12, #e74c3c);
   border-radius: 4px 4px 0 0;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
   transition: height 0.3s ease;
-  position: relative;
-}
-
-.trend-count {
-  position: absolute;
-  top: -18px;
-  font-size: 11px;
-  font-weight: bold;
-  color: #f39c12;
 }
 
 /* 移动端优化 */
