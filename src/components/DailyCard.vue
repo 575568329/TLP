@@ -265,7 +265,6 @@ function getDailyMessage() {
               <!-- loading 状态移到标题后面 -->
               <div v-if="aiLoading && !isStreaming" class="loading-inline">
                 <div class="loading-spinner-inline"></div>
-                <span class="loading-text">解读中...</span>
               </div>
             </div>
             <span v-if="aiReadingTime && !aiLoading" class="reading-time">
