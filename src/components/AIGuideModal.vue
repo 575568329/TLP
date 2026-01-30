@@ -1,6 +1,7 @@
 <script setup>
-import { ref, computed } from 'vue'
-import { generateAIReading, isAIAvailable, getQuestionTypes, getDepthLevels, formatAIResponse } from '../utils/ai.js'
+import { ref, onMounted } from 'vue'
+import { generateAIReading, getQuestionTypes, getDepthLevels } from '../utils/ai.js'
+import { aiAvailable as globalAIAvailable, aiModels as globalAIModels } from '../utils/aiState.js'
 
 const props = defineProps({
   cards: {
@@ -13,16 +14,21 @@ const props = defineProps({
   }
 })
 
-const emit = defineEmits(['close'])
+const emit = defineEmits(['close', 'startReading', 'readingUpdate', 'readingComplete', 'readingError'])
 
-const show = ref(true)
-const loading = ref(false)
+const isHidden = ref(false)
 const question = ref('')
 const questionType = ref('综合')
 const depth = ref('详细')
-const aiResponse = ref('')
 const showOptions = ref(true)
-const errorMessage = ref('')
+const showToast = ref(false)
+const toastMessage = ref('')
+const toastType = ref('info')
+
+// AI模型相关（直接使用全局状态）
+const availableModels = ref(globalAIModels.value)
+const selectedModel = ref(globalAIModels.value.length > 0 ? globalAIModels.value[0].id : '')
+const loadingModels = ref(false)
 
 // 问题类型列表
 const questionTypes = getQuestionTypes()
@@ -30,76 +36,109 @@ const questionTypes = getQuestionTypes()
 // 解读深度列表
 const depthLevels = getDepthLevels()
 
-// 检查AI是否可用
-const aiAvailable = computed(() => isAIAvailable())
+// 组件挂载时，使用全局已加载的模型列表
+onMounted(() => {
+  availableModels.value = globalAIModels.value
+  if (availableModels.value.length > 0 && !selectedModel.value) {
+    selectedModel.value = availableModels.value[0].id
+  }
+})
+
+// 显示Toast提示
+function showToastMsg(message, type = 'info', duration = 3000) {
+  toastMessage.value = message
+  toastType.value = type
+  showToast.value = true
+
+  setTimeout(() => {
+    showToast.value = false
+  }, duration)
+}
 
 // 开始AI解读
 async function startAIReading() {
-  if (!aiAvailable.value) {
-    errorMessage.value = 'uTools AI 服务不可用，请确保已安装并启用 uTools AI 插件'
+  if (!globalAIAvailable.value) {
+    showToastMsg('❌ uTools AI 服务不可用，请确保已安装并启用 uTools AI 插件', 'error', 4000)
+    emit('readingError', { message: 'uTools AI 服务不可用，请确保已安装并启用 uTools AI 插件', toast: true })
     return
   }
 
   if (props.cards.length === 0) {
-    errorMessage.value = '没有可解读的卡牌'
+    showToastMsg('❌ 没有可解读的卡牌', 'error', 3000)
+    emit('readingError', { message: '没有可解读的卡牌', toast: true })
     return
   }
 
-  showOptions.value = false
-  loading.value = true
-  errorMessage.value = ''
-  aiResponse.value = ''
+  if (loadingModels.value) {
+    showToastMsg('⏳ AI模型列表正在加载中，请稍候...', 'warning', 3000)
+    return
+  }
+
+  if (!selectedModel.value) {
+    showToastMsg('⚠️ 请先选择AI模型', 'warning', 3000)
+    return
+  }
+
+  // 立即关闭弹窗并通知父组件开始解读
+  isHidden.value = true
+  emit('close')
+
+  // 通知父组件开始解读
+  emit('startReading', {
+    question: question.value,
+    questionType: questionType.value,
+    depth: depth.value,
+    model: selectedModel.value
+  })
 
   try {
-    const response = await generateAIReading({
+    // 异步执行 AI 解读
+    const result = await generateAIReading({
       cards: props.cards,
       question: question.value,
       spreadName: props.spreadName,
       questionType: questionType.value,
-      depth: depth.value
+      depth: depth.value,
+      model: selectedModel.value,
+      onStream: (data) => {
+        emit('readingUpdate', {
+          content: data.content,
+          isStreaming: data.isStreaming,
+          reasoning: data.reasoning
+        })
+      }
     })
 
-    aiResponse.value = formatAIResponse(response)
+    // 通知父组件解读完成
+    emit('readingComplete', {
+      content: result.content
+    })
   } catch (error) {
     console.error('AI解读失败:', error)
-    errorMessage.value = error.message || 'AI解读失败，请稍后重试'
-  } finally {
-    loading.value = false
+    emit('readingError', {
+      message: error.message || 'AI解读失败，请稍后重试',
+      toast: true,
+      type: 'error'
+    })
   }
-}
-
-// 重新解读
-function retryReading() {
-  showOptions.value = true
-  errorMessage.value = ''
-  aiResponse.value = ''
 }
 
 // 关闭弹窗
 function close() {
+  isHidden.value = false
   emit('close')
-}
-
-// 复制解读内容
-async function copyReading() {
-  try {
-    await navigator.clipboard.writeText(aiResponse.value)
-    alert('✅ 已复制到剪贴板！')
-  } catch (err) {
-    alert('❌ 复制失败，请手动复制')
-  }
 }
 </script>
 
 <template>
-  <div class="ai-modal-overlay" @click="close">
+  <div v-show="!isHidden" class="ai-modal-overlay" @click="close">
     <div class="ai-modal" @click.stop>
       <button class="close-btn" @click="close">×</button>
 
       <h2>🤖 AI 智能解读</h2>
 
       <!-- AI不可用提示 -->
-      <div v-if="!aiAvailable" class="ai-unavailable">
+      <div v-if="!globalAIAvailable" class="ai-unavailable">
         <div class="unavailable-icon">⚠️</div>
         <h3>uTools AI 服务未启用</h3>
         <p>请在 uTools 中安装并启用 AI 插件以使用此功能</p>
@@ -108,46 +147,65 @@ async function copyReading() {
 
       <!-- 选项表单 -->
       <div v-else-if="showOptions" class="ai-options">
-        <div class="form-group">
-          <label>📝 你的问题（可选）</label>
-          <textarea
-            v-model="question"
-            placeholder="例如：最近工作压力大，该如何调整？"
-            rows="3"
-            maxlength="200"
-          ></textarea>
-          <div class="char-count">{{ question.length }}/200</div>
-        </div>
-
-        <div class="form-group">
-          <label>🎯 问题类型</label>
-          <div class="type-grid">
-            <button
-              v-for="type in questionTypes"
-              :key="type.value"
-              :class="['type-btn', { active: questionType === type.value }]"
-              @click="questionType = type.value"
-            >
-              <span class="type-icon">{{ type.icon }}</span>
-              <span class="type-label">{{ type.label }}</span>
-            </button>
+        <div class="ai-options-content">
+          <div class="form-group">
+            <label>📝 你的问题（可选）</label>
+            <textarea
+              v-model="question"
+              placeholder="例如：最近工作压力大，该如何调整？"
+              rows="3"
+              maxlength="200"
+            ></textarea>
+            <div class="char-count">{{ question.length }}/200</div>
           </div>
-        </div>
 
-        <div class="form-group">
-          <label>📊 解读深度</label>
-          <div class="depth-options">
-            <div
-              v-for="level in depthLevels"
-              :key="level.value"
-              :class="['depth-option', { active: depth === level.value }]"
-              @click="depth = level.value"
-            >
-              <div class="depth-header">
-                <span class="depth-label">{{ level.label }}</span>
-                <span class="depth-time">{{ level.time }}</span>
+          <!-- AI模型选择 -->
+          <div class="form-group">
+            <label>🤖 AI 模型</label>
+            <div v-if="loadingModels" class="model-loading">
+              <div class="model-loading-spinner"></div>
+              <span>加载模型列表中...</span>
+            </div>
+            <select v-else-if="availableModels.length > 0" v-model="selectedModel" class="model-select">
+              <option v-for="model in availableModels" :key="model.id" :value="model.id">
+                {{ model.label }} - {{ model.description }}
+              </option>
+            </select>
+            <div v-else class="model-error">
+              ⚠️ 无法加载AI模型列表
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label>🎯 问题类型</label>
+            <div class="type-grid">
+              <button
+                v-for="type in questionTypes"
+                :key="type.value"
+                :class="['type-btn', { active: questionType === type.value }]"
+                @click="questionType = type.value"
+              >
+                <span class="type-icon">{{ type.icon }}</span>
+                <span class="type-label">{{ type.label }}</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label>📊 解读深度</label>
+            <div class="depth-options">
+              <div
+                v-for="level in depthLevels"
+                :key="level.value"
+                :class="['depth-option', { active: depth === level.value }]"
+                @click="depth = level.value"
+              >
+                <div class="depth-header">
+                  <span class="depth-label">{{ level.label }}</span>
+                  <span class="depth-time">{{ level.time }}</span>
+                </div>
+                <div class="depth-desc">{{ level.desc }}</div>
               </div>
-              <div class="depth-desc">{{ level.desc }}</div>
             </div>
           </div>
         </div>
@@ -160,60 +218,12 @@ async function copyReading() {
         </div>
       </div>
 
-      <!-- 加载状态 -->
-      <div v-else-if="loading" class="ai-loading">
-        <div class="loading-spinner"></div>
-        <h3>AI 正在解读中...</h3>
-        <p>这可能需要几秒钟，请耐心等待</p>
-        <div class="loading-tips">
-          <p>💫 AI正在深入分析牌意...</p>
-          <p>🔮 结合多维度为您解读...</p>
+      <!-- Toast 提示消息 -->
+      <Transition name="toast">
+        <div v-if="showToast" :class="['toast-notification', `toast-${toastType}`]">
+          {{ toastMessage }}
         </div>
-      </div>
-
-      <!-- 解读结果 -->
-      <div v-else class="ai-result">
-        <!-- 错误信息 -->
-        <div v-if="errorMessage" class="error-message">
-          <div class="error-icon">❌</div>
-          <h3>解读失败</h3>
-          <p>{{ errorMessage }}</p>
-          <button class="btn-primary" @click="retryReading">重试</button>
-        </div>
-
-        <!-- 成功结果 -->
-        <div v-else>
-          <div class="result-header">
-            <h3>AI 解读结果</h3>
-            <div class="result-actions">
-              <button class="btn-copy" @click="copyReading" title="复制解读">
-                复制
-              </button>
-              <button class="btn-retry" @click="retryReading" title="重新解读">
-                重试
-              </button>
-            </div>
-          </div>
-
-          <div class="result-content">
-            <div v-if="question" class="result-question">
-              <strong>📝 你的问题：</strong>{{ question }}
-            </div>
-
-            <div class="result-type">
-              <span class="type-badge">{{ questionType }}</span>
-              <span class="depth-badge">{{ depth }}</span>
-            </div>
-
-            <div class="result-text" v-html="aiResponse.replace(/\n/g, '<br>')"></div>
-          </div>
-
-          <div class="result-footer">
-            <button class="btn-secondary" @click="retryReading">重新解读</button>
-            <button class="btn-primary" @click="close">完成</button>
-          </div>
-        </div>
-      </div>
+      </Transition>
     </div>
   </div>
 </template>
@@ -240,7 +250,7 @@ async function copyReading() {
   max-width: 600px;
   width: 100%;
   max-height: 85vh;
-  overflow-y: auto;
+  overflow-y: hidden;
   position: relative;
   border: 2px solid rgba(243, 156, 18, 0.3);
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
@@ -303,7 +313,37 @@ async function copyReading() {
 .ai-options {
   display: flex;
   flex-direction: column;
+  max-height: 70vh;
+  overflow: hidden;
+}
+
+.ai-options-content {
+  flex: 1;
+  overflow-y: auto;
+  padding-right: 8px;
+  display: flex;
+  flex-direction: column;
   gap: 25px;
+  margin-bottom: 20px;
+}
+
+/* 自定义滚动条 */
+.ai-options-content::-webkit-scrollbar {
+  width: 6px;
+}
+
+.ai-options-content::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 3px;
+}
+
+.ai-options-content::-webkit-scrollbar-thumb {
+  background: rgba(243, 156, 18, 0.3);
+  border-radius: 3px;
+}
+
+.ai-options-content::-webkit-scrollbar-thumb:hover {
+  background: rgba(243, 156, 18, 0.5);
 }
 
 .form-group {
@@ -442,141 +482,40 @@ async function copyReading() {
   display: flex;
   gap: 12px;
   justify-content: flex-end;
-  margin-top: 10px;
+  padding-top: 15px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  flex-shrink: 0;
 }
 
-/* 加载状态 */
-.ai-loading {
-  text-align: center;
-  padding: 40px 20px;
-}
-
-.loading-spinner {
-  width: 60px;
-  height: 60px;
-  border: 4px solid rgba(243, 156, 18, 0.2);
-  border-top-color: #f39c12;
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
-  margin: 0 auto 25px;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-.ai-loading h3 {
-  margin: 0 0 10px 0;
-  font-size: 20px;
-}
-
-.ai-loading p {
-  opacity: 0.7;
-  margin-bottom: 30px;
-}
-
-.loading-tips p {
+/* AI模型选择 */
+.model-select {
+  width: 100%;
+  padding: 12px 15px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 10px;
+  color: #fff;
   font-size: 14px;
-  opacity: 0.6;
-  margin: 8px 0;
+  font-family: inherit;
+  cursor: pointer;
+  transition: all 0.3s;
 }
 
-/* 解读结果 */
-.ai-result {
-  padding: 10px 0;
+.model-select:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(243, 156, 18, 0.3);
 }
 
-.error-message {
-  text-align: center;
-  padding: 30px 20px;
+.model-select:focus {
+  outline: none;
+  border-color: rgba(243, 156, 18, 0.5);
+  background: rgba(255, 255, 255, 0.1);
 }
 
-.error-icon {
-  font-size: 48px;
-  margin-bottom: 15px;
-}
-
-.error-message h3 {
-  color: #e74c3c;
-  margin: 0 0 10px 0;
-}
-
-.error-message p {
-  opacity: 0.8;
-  margin-bottom: 20px;
-}
-
-.result-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 20px;
-  padding-bottom: 15px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.result-header h3 {
-  margin: 0;
-  font-size: 20px;
-  color: #f39c12;
-}
-
-.result-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.result-content {
-  background: rgba(255, 255, 255, 0.03);
-  border-radius: 15px;
-  padding: 20px;
-  margin-bottom: 20px;
-}
-
-.result-question {
-  padding: 12px;
-  background: rgba(52, 152, 219, 0.1);
-  border-left: 3px solid #3498db;
-  border-radius: 8px;
-  margin-bottom: 15px;
-  font-size: 14px;
-  line-height: 1.6;
-}
-
-.result-type {
-  display: flex;
-  gap: 10px;
-  margin-bottom: 15px;
-}
-
-.type-badge, .depth-badge {
-  padding: 6px 12px;
-  border-radius: 15px;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.type-badge {
-  background: rgba(155, 89, 182, 0.2);
-  color: #9b59b6;
-}
-
-.depth-badge {
-  background: rgba(46, 204, 113, 0.2);
-  color: #2ecc71;
-}
-
-.result-text {
-  font-size: 15px;
-  line-height: 1.8;
-  color: rgba(255, 255, 255, 0.95);
-  white-space: pre-wrap;
-}
-
-.result-footer {
-  display: flex;
-  gap: 12px;
-  justify-content: flex-end;
+.model-select option {
+  background: #1a1a2e;
+  color: #fff;
+  padding: 10px;
 }
 
 /* 神秘风格按钮系统 */
@@ -690,5 +629,137 @@ async function copyReading() {
     width: 100%;
     justify-content: center;
   }
+
+  .result-footer {
+    flex-direction: column;
+  }
+
+  .result-footer button {
+    width: 100%;
+  }
+}
+
+/* Toast 提示消息 */
+.toast-notification {
+  position: fixed;
+  top: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 12px 24px;
+  border-radius: 25px;
+  font-size: 14px;
+  font-weight: 500;
+  z-index: 10000;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+  backdrop-filter: blur(10px);
+  max-width: 90%;
+  text-align: center;
+}
+
+.toast-info {
+  background: rgba(52, 152, 219, 0.95);
+  color: #fff;
+  border: 1px solid rgba(52, 152, 219, 0.5);
+}
+
+.toast-success {
+  background: rgba(46, 204, 113, 0.95);
+  color: #fff;
+  border: 1px solid rgba(46, 204, 113, 0.5);
+}
+
+.toast-warning {
+  background: rgba(243, 156, 18, 0.95);
+  color: #fff;
+  border: 1px solid rgba(243, 156, 18, 0.5);
+}
+
+.toast-error {
+  background: rgba(231, 76, 60, 0.95);
+  color: #fff;
+  border: 1px solid rgba(231, 76, 60, 0.5);
+}
+
+/* Toast 动画 */
+.toast-enter-active,
+.toast-leave-active {
+  transition: all 0.3s ease;
+}
+
+.toast-enter-from {
+  opacity: 0;
+  transform: translateX(-50%) translateY(-20px);
+}
+
+.toast-leave-to {
+  opacity: 0;
+  transform: translateX(-50%) translateY(-20px);
+}
+
+/* 重试按钮 */
+.btn-retry {
+  padding: 6px 16px;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.5px;
+  background: rgba(46, 204, 113, 0.2);
+  border: 1px solid rgba(46, 204, 113, 0.4);
+  border-radius: 18px;
+  color: rgba(255, 255, 255, 0.95);
+  cursor: pointer;
+  transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 0 15px rgba(46, 204, 113, 0.15),
+              inset 0 0 15px rgba(46, 204, 113, 0.05);
+}
+
+.btn-retry:hover {
+  background: rgba(46, 204, 113, 0.3);
+  border-color: rgba(46, 204, 113, 0.6);
+  box-shadow: 0 0 25px rgba(46, 204, 113, 0.3),
+              inset 0 0 20px rgba(46, 204, 113, 0.1);
+  transform: translateY(-1px);
+}
+
+/* 错误操作按钮组 */
+.error-actions {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  margin-top: 20px;
+}
+
+/* AI模型加载状态 */
+.model-loading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 15px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 10px;
+  color: rgba(255, 255, 255, 0.8);
+}
+
+.model-loading-spinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid rgba(243, 156, 18, 0.2);
+  border-top-color: #f39c12;
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+.model-error {
+  padding: 12px 15px;
+  background: rgba(231, 76, 60, 0.1);
+  border: 1px solid rgba(231, 76, 60, 0.3);
+  border-radius: 10px;
+  color: #e74c3c;
+  font-size: 14px;
+  text-align: center;
 }
 </style>

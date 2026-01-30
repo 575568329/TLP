@@ -16,7 +16,7 @@ function getTarotData() {
  * @param {Array} array - 需要洗牌的数组
  * @returns {Array} 洗牌后的数组
  */
-function fisherYatesShuffle(array) {
+export function fisherYatesShuffle(array) {
   const shuffled = [...array]
   for (let i = shuffled.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1))

@@ -12,7 +12,9 @@
       "Bash(dir:*)",
       "Bash(git rm:*)",
       "Bash(git reset:*)",
-      "Bash(ping:*)"
+      "Bash(ping:*)",
+      "Bash(git fetch:*)",
+      "Bash(npm install:*)"
     ]
   }
 }

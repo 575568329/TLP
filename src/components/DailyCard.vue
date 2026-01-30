@@ -1,14 +1,26 @@
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, computed } from 'vue'
 import { getRandomCards } from '../api/tarot.js'
-import { getDailyCard, saveDailyCard, hasDrawnToday } from '../utils/storage.js'
+import { getDailyCard, saveDailyCard, hasDrawnToday, getDailyAIReading, saveDailyAIReading } from '../utils/storage.js'
+import { generateAIReading } from '../utils/ai.js'
+import { aiAvailable as globalAIAvailable } from '../utils/aiState.js'
+import { getDailyAIEnabled, getAIModel, getAIDepth } from '../utils/aiSettings.js'
 import { onLanguageChanged, getLanguage } from '../utils/language.js'
 import { getTypeName, getCardImageUrl } from '../utils/cardHelpers.js'
+import { showInfo, showError, showWarning } from '../utils/useToast.js'
 
 const loading = ref(true)
 const phase = ref('check') // check, draw, result
 const card = ref(null)
 const currentLang = ref(getLanguage())
+
+// AI解读相关
+const aiReading = ref('')
+const aiLoading = ref(false)
+const aiError = ref('')
+const showAISection = ref(false)
+const aiReadingTime = ref('')
+const isRetrying = ref(false)
 
 // 监听语言变化
 let unbindLanguageChanged
@@ -28,11 +40,94 @@ async function checkDailyStatus() {
   if (hasDrawn) {
     card.value = await getDailyCard()
     phase.value = 'result'
+    // 尝试加载缓存的AI解读
+    await loadCachedAIReading()
   } else {
     phase.value = 'draw'
   }
 
   loading.value = false
+}
+
+/**
+ * 加载缓存的AI解读
+ */
+async function loadCachedAIReading() {
+  const cached = await getDailyAIReading()
+  if (cached && cached.reading) {
+    aiReading.value = cached.reading
+    aiReadingTime.value = cached.readingTime
+    showAISection.value = true
+  }
+}
+
+/**
+ * 开始AI解读
+ */
+async function startAIReading() {
+  if (!globalAIAvailable.value) {
+    aiError.value = 'AI服务不可用'
+    showAISection.value = false
+    showWarning('⚠️ AI服务不可用，请确保已配置AI服务')
+    return
+  }
+
+  if (!card.value) {
+    showWarning('⚠️ 没有可解读的卡牌')
+    return
+  }
+
+  if (aiLoading.value) {
+    showInfo('⏳ AI正在解读中，请稍候...')
+    return
+  }
+
+  showInfo('🔮 开始AI解读，请稍候...', 2000)
+
+  aiLoading.value = true
+  aiError.value = ''
+  isRetrying.value = false
+  showAISection.value = true
+
+  try {
+    const model = await getAIModel()
+    const depth = await getAIDepth()
+
+    // 调用每日一卡专用AI解读
+    const result = await generateAIReading({
+      cards: [card.value],
+      question: '今日运势',
+      spreadName: '每日一卡',
+      questionType: '综合',
+      depth: depth,
+      model: model,
+      isDailyCard: true  // 标记为每日一卡模式
+    })
+
+    aiReading.value = result.content
+    aiReadingTime.value = new Date().toLocaleString('zh-CN')
+    showAISection.value = true
+
+    // 保存AI解读缓存
+    await saveDailyAIReading({
+      content: result.content,
+      model: model
+    })
+  } catch (error) {
+    console.error('AI解读失败:', error)
+    aiError.value = error.message || 'AI解读失败'
+    showError('❌ ' + (error.message || 'AI解读失败'), 4000)
+  } finally {
+    aiLoading.value = false
+  }
+}
+
+/**
+ * 重新请求AI解读
+ */
+async function retryAIReading() {
+  isRetrying.value = true
+  await startAIReading()
 }
 
 async function drawCard() {
@@ -42,8 +137,15 @@ async function drawCard() {
     card.value = result[0]
     await saveDailyCard(card.value)
     phase.value = 'result'
+
+    // 检查是否启用每日AI解读
+    const dailyAIEnabled = await getDailyAIEnabled()
+    if (dailyAIEnabled) {
+      // 自动开始AI解读
+      await startAIReading()
+    }
   } catch (error) {
-    alert('获取卡牌失败，请检查网络连接')
+    showError('获取卡牌失败，请检查网络连接')
   } finally {
     loading.value = false
   }
@@ -121,6 +223,48 @@ function getDailyMessage() {
           <div class="meaning-section" v-if="card.desc">
             <h4>📖 {{ currentLang === 'zh' ? '详细说明' : 'Description' }}</h4>
             <p>{{ card.desc }}</p>
+          </div>
+        </div>
+
+        <!-- AI解读区域 -->
+        <div class="ai-reading-section" v-if="phase === 'result'">
+          <div class="ai-header">
+            <h3>🤖 AI 智能解读</h3>
+            <span v-if="aiReadingTime && !aiLoading" class="reading-time">
+              解读时间：{{ aiReadingTime }}
+            </span>
+          </div>
+
+          <!-- AI加载中 -->
+          <div v-if="aiLoading" class="ai-loading">
+            <div class="loading-spinner"></div>
+            <p>{{ isRetrying ? '重新请求AI解读中...' : 'AI正在解读今日运势...' }}</p>
+            <p class="loading-hint">这可能需要几秒钟，请耐心等待</p>
+          </div>
+
+          <!-- AI解读内容 -->
+          <div v-else-if="aiReading" class="ai-content">
+            <div class="markdown-body" v-html="aiReading.replace(/\n/g, '<br>')"></div>
+
+            <!-- 重新解读按钮 -->
+            <div class="ai-actions">
+              <button class="btn-retry-ai" @click="retryAIReading">
+                🔄 重新解读
+              </button>
+            </div>
+
+            <!-- 错误提示 -->
+            <div v-if="aiError" class="ai-warning">
+              ⚠️ {{ aiError }}
+            </div>
+          </div>
+
+          <!-- 启动AI解读按钮 -->
+          <div v-else class="ai-start">
+            <p class="ai-hint">想要更深入的AI解读吗？</p>
+            <button class="btn-start-ai" @click="startAIReading" :disabled="aiLoading">
+              <span>{{ aiLoading ? '⏳ 解读中...' : '🔮 开始AI解读' }}</span>
+            </button>
           </div>
         </div>
 
@@ -411,5 +555,191 @@ function getDailyMessage() {
   .card-info h2 {
     font-size: 20px;
   }
+}
+
+/* AI解读区域 */
+.ai-reading-section {
+  margin: 30px 0;
+  padding: 25px;
+  background: rgba(243, 156, 18, 0.05);
+  border: 2px solid rgba(243, 156, 18, 0.2);
+  border-radius: 15px;
+  backdrop-filter: blur(10px);
+}
+
+.ai-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ai-header h3 {
+  margin: 0;
+  font-size: 1.3em;
+  background: var(--primary-gradient);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+.reading-time {
+  font-size: 0.85em;
+  opacity: 0.7;
+  font-style: italic;
+}
+
+/* AI加载状态 */
+.ai-loading {
+  text-align: center;
+  padding: 30px 20px;
+}
+
+.ai-loading .loading-spinner {
+  width: 50px;
+  height: 50px;
+  border: 4px solid rgba(243, 156, 18, 0.2);
+  border-top-color: #f39c12;
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+  margin: 0 auto 20px;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.ai-loading p {
+  margin: 10px 0;
+  opacity: 0.9;
+}
+
+.loading-hint {
+  font-size: 0.9em;
+  opacity: 0.7;
+  font-style: italic;
+}
+
+/* AI内容 */
+.ai-content {
+  animation: fadeIn 0.5s ease-in;
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Markdown样式已提取到 design-system.css 中的 .markdown-body 类 */
+
+.ai-actions {
+  margin-top: 20px;
+  text-align: center;
+}
+
+.btn-retry-ai {
+  padding: 10px 24px;
+  font-size: 14px;
+  font-weight: 500;
+  background: rgba(46, 204, 113, 0.2);
+  border: 1px solid rgba(46, 204, 113, 0.4);
+  border-radius: 20px;
+  color: rgba(255, 255, 255, 0.95);
+  cursor: pointer;
+  transition: all 0.3s;
+  backdrop-filter: blur(10px);
+}
+
+.btn-retry-ai:hover {
+  background: rgba(46, 204, 113, 0.3);
+  border-color: rgba(46, 204, 113, 0.6);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 15px rgba(46, 204, 113, 0.3);
+}
+
+.ai-warning {
+  margin-top: 15px;
+  padding: 12px;
+  background: rgba(243, 156, 18, 0.1);
+  border: 1px solid rgba(243, 156, 18, 0.3);
+  border-radius: 10px;
+  font-size: 0.9em;
+  text-align: center;
+  color: #f39c12;
+}
+
+/* AI启动按钮 */
+.ai-start {
+  text-align: center;
+  padding: 20px;
+}
+
+.ai-hint {
+  margin-bottom: 20px;
+  opacity: 0.8;
+  font-style: italic;
+}
+
+.btn-start-ai {
+  padding: 12px 32px;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0.5px;
+  background: rgba(243, 156, 18, 0.2);
+  border: 1px solid rgba(243, 156, 18, 0.4);
+  border-radius: 25px;
+  color: rgba(255, 255, 255, 0.95);
+  cursor: pointer;
+  transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 0 20px rgba(243, 156, 18, 0.2),
+              inset 0 0 20px rgba(243, 156, 18, 0.1);
+  position: relative;
+  overflow: hidden;
+}
+
+.btn-start-ai::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--primary-gradient);
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+
+.btn-start-ai:hover {
+  border-color: rgba(243, 156, 18, 0.7);
+  box-shadow: 0 0 30px rgba(243, 156, 18, 0.4),
+              inset 0 0 30px rgba(243, 156, 18, 0.15);
+  transform: translateY(-2px);
+}
+
+.btn-start-ai:hover::before {
+  opacity: 0.2;
+}
+
+.btn-start-ai:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.btn-start-ai:disabled:hover {
+  border-color: rgba(243, 156, 18, 0.4);
+  box-shadow: 0 0 20px rgba(243, 156, 18, 0.2),
+              inset 0 0 20px rgba(243, 156, 18, 0.1);
+  transform: none;
+}
+
+.btn-start-ai:disabled:hover::before {
+  opacity: 0;
 }
 </style>

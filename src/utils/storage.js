@@ -55,9 +55,14 @@ export async function saveDrawRecord(cards, selectedCard) {
  * 获取历史记录
  */
 export async function getHistory() {
-  const storage = getStorage()
-  const data = await storage.getItem(STORAGE_KEY)
-  return data ? JSON.parse(data) : []
+  try {
+    const storage = getStorage()
+    const data = await storage.getItem(STORAGE_KEY)
+    return data ? JSON.parse(data) : []
+  } catch (error) {
+    console.error('读取历史记录失败:', error)
+    return []
+  }
 }
 
 /**
@@ -230,3 +235,63 @@ export async function saveSpreadSelection(spread) {
   await storage.setItem(SPREAD_SELECTION_KEY, JSON.stringify(data))
   return data
 }
+
+// ==================== 每日AI解读缓存功能 ====================
+
+const DAILY_AI_READING_KEY = 'tarot_daily_ai_reading'
+
+/**
+ * 获取每日AI解读缓存
+ * @returns {Object|null} 缓存的AI解读数据
+ */
+export async function getDailyAIReading() {
+  const storage = getStorage()
+  const data = await storage.getItem(DAILY_AI_READING_KEY)
+  if (data) {
+    const parsed = JSON.parse(data)
+    // 检查是否是今天的
+    if (parsed.dateKey === getTodayKey()) {
+      return parsed
+    }
+  }
+  return null
+}
+
+/**
+ * 保存每日AI解读
+ * @param {Object} readingData - AI解读数据
+ * @param {string} readingData.content - 解读内容
+ * @param {string} readingData.model - 使用的AI模型
+ * @param {boolean} readingData.isPartial - 是否是降级方案
+ */
+export async function saveDailyAIReading(readingData) {
+  const data = {
+    dateKey: getTodayKey(),
+    reading: readingData.content,
+    model: readingData.model,
+    isPartial: readingData.isPartial || false,
+    savedAt: new Date().toISOString(),
+    readingTime: new Date().toLocaleString('zh-CN')
+  }
+  const storage = getStorage()
+  await storage.setItem(DAILY_AI_READING_KEY, JSON.stringify(data))
+  return data
+}
+
+/**
+ * 检查今日是否有AI解读缓存
+ * @returns {Promise<boolean>} 是否有缓存
+ */
+export async function hasDailyAIReading() {
+  const cached = await getDailyAIReading()
+  return cached !== null
+}
+
+/**
+ * 清除每日AI解读缓存
+ */
+export async function clearDailyAIReading() {
+  const storage = getStorage()
+  await storage.removeItem(DAILY_AI_READING_KEY)
+}
+

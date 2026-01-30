@@ -246,9 +246,9 @@ function close() {
 </script>
 
 <template>
-  <div class="share-modal-overlay" @click="close">
-    <div class="share-modal" @click.stop>
-      <button class="close-btn" @click="close">×</button>
+  <div class="modal-overlay" @click="close">
+    <div class="modal-content share-modal-custom" @click.stop>
+      <button class="modal-close-btn" @click="close">×</button>
 
       <h2>📤 分享你的塔罗牌指引</h2>
 
@@ -278,61 +278,17 @@ function close() {
 </template>
 
 <style scoped>
-.share-modal-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.8);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 2000;
-  padding: 20px;
-}
+/* 模态框基础样式已提取到 design-system.css */
 
-.share-modal {
-  background: linear-gradient(135deg, #1a1a2e, #16213e);
+/* ShareModal 自定义样式 */
+.share-modal-custom {
+  max-width: 400px;
   border-radius: 16px;
   padding: 24px;
-  max-width: 400px;
-  width: 100%;
-  position: relative;
-  border: 1px solid rgba(243, 156, 18, 0.3);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+  border-width: 1px;
 }
 
-.close-btn {
-  position: absolute;
-  top: 15px;
-  right: 15px;
-  width: 28px;
-  height: 28px;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  background: rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.85);
-  border-radius: 50%;
-  font-size: 18px;
-  cursor: pointer;
-  transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-  backdrop-filter: blur(8px);
-  box-shadow: 0 0 10px rgba(255, 255, 255, 0.05);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  line-height: 1;
-}
-
-.close-btn:hover {
-  background: rgba(255, 255, 255, 0.15);
-  border-color: rgba(255, 255, 255, 0.3);
-  color: rgba(255, 255, 255, 1);
-  box-shadow: 0 0 15px rgba(255, 255, 255, 0.1);
-  transform: scale(1.1);
-}
-
-.share-modal h2 {
+.share-modal-custom h2 {
   font-size: 20px;
   margin: 0 0 24px 0;
   text-align: center;
