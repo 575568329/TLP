@@ -72,7 +72,6 @@ defineExpose({
           <!-- loading 状态移到标题后面 -->
           <div v-if="aiReading.loading" class="loading-inline">
             <div class="loading-spinner-inline"></div>
-            <span class="loading-text">解读中...</span>
           </div>
         </div>
         <div v-if="aiReading.question" class="result-question">

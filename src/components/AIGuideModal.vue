@@ -172,7 +172,6 @@ function close() {
             <label>🤖 AI 模型</label>
             <div v-if="loadingModels" class="model-loading">
               <div class="model-loading-spinner"></div>
-              <span>加载模型列表中...</span>
             </div>
             <select v-else-if="availableModels.length > 0" v-model="selectedModel" class="model-select">
               <option v-for="model in availableModels" :key="model.id" :value="model.id">
