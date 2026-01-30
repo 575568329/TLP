@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { getRandomCards } from '../api/tarot.js'
 import { getDailyCard, saveDailyCard, hasDrawnToday, getDailyAIReading, saveDailyAIReading } from '../utils/storage.js'
 import { generateAIReading } from '../utils/ai.js'
@@ -641,8 +641,8 @@ function getDailyMessage() {
 .header-title {
   display: flex;
   align-items: center;
-  gap: 15px;
-  margin-bottom: 15px;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
 .header-title h3 {
@@ -658,22 +658,23 @@ function getDailyMessage() {
   font-size: 0.85em;
   opacity: 0.7;
   font-style: italic;
+  margin-left: auto;
 }
 
 /* Loading 内联样式 */
 .loading-inline {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
+  gap: 6px;
+  padding: 4px 10px;
   background: rgba(243, 156, 18, 0.1);
-  border-radius: 15px;
+  border-radius: 12px;
   border: 1px solid rgba(243, 156, 18, 0.2);
 }
 
 .loading-spinner-inline {
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   border: 2px solid rgba(243, 156, 18, 0.3);
   border-top-color: #f39c12;
   border-radius: 50%;
