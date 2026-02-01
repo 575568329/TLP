@@ -684,6 +684,30 @@ npm run build
   - [src/App.vue](src/App.vue) - 路由初始化逻辑
   - [src/components/TarotDraw.vue](src/components/TarotDraw.vue) - loadDailySpreadIfNeeded 函数
 
+**构建性能优化**
+- 问题：主 JS 文件过大（1.34MB），影响加载性能
+- 解决方案：配置 Vite 代码分割（manualChunks）
+  - 分离 Vue 框架到 vendor-vue.js (73.22 kB)
+  - 分离 Markdown 相关库到 vendor-markdown.js (1,033 kB)
+  - 分离主要组件到 components.js (219.46 kB)
+  - 主入口文件减小到 index.js (14.82 kB)
+  - CSS 也分离成两个文件
+- 核心优势：
+  - 主文件减小 99%（1.34MB → 14.82KB）
+  - 代码分离清晰，缓存友好
+  - 第三方库可长期缓存
+  - 提升页面加载速度
+- 构建结果：
+  - index.html: 0.70 kB
+  - index.css: 28.23 kB (gzip: 6.26 kB)
+  - components.css: 61.61 kB (gzip: 10.37 kB)
+  - index.js: 14.82 kB (gzip: 5.98 kB)
+  - vendor-vue.js: 73.22 kB (gzip: 29.12 kB)
+  - components.js: 219.46 kB (gzip: 80.87 kB)
+  - vendor-markdown.js: 1,033.39 kB (gzip: 332.65 kB)
+- 影响文件：
+  - [vite.config.js](vite.config.js) - 添加 manualChunks 配置
+
 ---
 
 ## 贡献指南
