@@ -31,11 +31,12 @@ const props = defineProps({
 /* 牌堆容器 */
 .deck-container {
   position: relative;
-  width: 160px;
+  width: 140px;
   height: 240px;
-  margin: 0 auto 20px;
+  margin: 12px auto;
   cursor: pointer;
   flex-shrink: 0;
+  align-self: center;
 }
 
 .deck-card {

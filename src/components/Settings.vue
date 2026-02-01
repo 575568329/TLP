@@ -3,7 +3,7 @@ import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
 import { onLanguageChanged, getLanguage, toggleLanguage } from '../utils/language.js'
 import ThemeSelector from './ThemeSelector.vue'
 import { aiAvailable as globalAIAvailable, aiModels as globalAIModels } from '../utils/aiState.js'
-import { getAIModel, setAIModel, getDailyAIEnabled, setDailyAIEnabled, getAIDepth, setAIDepth } from '../utils/aiSettings.js'
+import { getAIModel, setAIModel, getAIDepth, setAIDepth } from '../utils/aiSettings.js'
 
 const currentLang = ref(getLanguage())
 
@@ -13,7 +13,6 @@ const availableModels = ref(globalAIModels.value)
 // 默认选中第一个模型（如果有）
 const selectedModel = ref(globalAIModels.value.length > 0 ? globalAIModels.value[0].id : '')
 const loadingModels = ref(false)
-const dailyAIEnabled = ref(true)
 const selectedDepth = ref('详细')
 
 // 监听模型列表变化，确保始终选中第一个模型（如果没有选中任何模型）
@@ -66,9 +65,6 @@ async function loadAIConfiguration() {
     }
   }
 
-  // 加载每日AI开关状态
-  dailyAIEnabled.value = await getDailyAIEnabled()
-
   // 加载深度设置
   selectedDepth.value = await getAIDepth()
 }
@@ -81,12 +77,6 @@ function handleToggleLanguage() {
 // 主题变化
 function handleThemeChanged(theme) {
   // 主题已切换，由 ThemeSelector 组件处理
-}
-
-// 切换每日AI开关
-async function handleToggleDailyAI() {
-  dailyAIEnabled.value = !dailyAIEnabled.value
-  await setDailyAIEnabled(dailyAIEnabled.value)
 }
 
 // 修改AI模型
@@ -158,19 +148,6 @@ const currentModelInfo = computed(() => {
               </option>
             </select>
           </div>
-        </div>
-
-        <!-- 每日一卡AI开关 -->
-        <div class="setting-card">
-          <div class="toggle-info">
-            <div>
-              <div class="toggle-title">每日一卡 AI 解读</div>
-              <div class="toggle-desc">自动为每日一卡提供AI解读</div>
-            </div>
-          </div>
-          <button class="btn-toggle" :class="{ active: dailyAIEnabled }" @click="handleToggleDailyAI">
-            <span>{{ dailyAIEnabled ? '已开启' : '已关闭' }}</span>
-          </button>
         </div>
 
         <!-- 解读深度 -->

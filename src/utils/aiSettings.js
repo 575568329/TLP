@@ -22,7 +22,6 @@ function getStorage() {
 
 const STORAGE_KEYS = {
   AI_MODEL: 'tarot_ai_model',
-  DAILY_AI_ENABLED: 'tarot_daily_ai_enabled',
   AI_DEPTH: 'tarot_ai_depth'
 }
 
@@ -31,7 +30,6 @@ const STORAGE_KEYS = {
  */
 const DEFAULT_SETTINGS = {
   model: 'deepseek-v3',          // 默认AI模型
-  dailyAIEnabled: true,          // 每日一卡是否启用AI解读
   depth: '详细'                   // 默认解读深度
 }
 
@@ -62,37 +60,6 @@ export async function setAIModel(modelId) {
     return true
   } catch (error) {
     console.error('保存AI模型失败:', error)
-    return false
-  }
-}
-
-/**
- * 获取每日一卡AI解读开关状态
- * @returns {Promise<boolean>} 是否启用
- */
-export async function getDailyAIEnabled() {
-  try {
-    const storage = getStorage()
-    const value = await storage.getItem(STORAGE_KEYS.DAILY_AI_ENABLED)
-    return value !== null ? value === 'true' : DEFAULT_SETTINGS.dailyAIEnabled
-  } catch (error) {
-    console.error('获取每日AI开关失败:', error)
-    return DEFAULT_SETTINGS.dailyAIEnabled
-  }
-}
-
-/**
- * 设置每日一卡AI解读开关
- * @param {boolean} enabled - 是否启用
- * @returns {Promise<boolean>} 是否设置成功
- */
-export async function setDailyAIEnabled(enabled) {
-  try {
-    const storage = getStorage()
-    await storage.setItem(STORAGE_KEYS.DAILY_AI_ENABLED, String(enabled))
-    return true
-  } catch (error) {
-    console.error('保存每日AI开关失败:', error)
     return false
   }
 }
@@ -129,6 +96,23 @@ export async function setAIDepth(depth) {
 }
 
 /**
+ * 清理废弃的设置数据
+ * 移除已废弃的 tarot_daily_ai_enabled 设置
+ * @returns {Promise<boolean>} 是否清理成功
+ */
+export async function cleanupDeprecatedSettings() {
+  try {
+    const storage = getStorage()
+    // 清理已废弃的每日AI开关设置
+    await storage.removeItem('tarot_daily_ai_enabled')
+    return true
+  } catch (error) {
+    console.error('清理废弃设置失败:', error)
+    return false
+  }
+}
+
+/**
  * 重置所有AI设置为默认值
  * @returns {Promise<boolean>} 是否重置成功
  */
@@ -136,7 +120,6 @@ export async function resetAISettings() {
   try {
     const storage = getStorage()
     await storage.removeItem(STORAGE_KEYS.AI_MODEL)
-    await storage.removeItem(STORAGE_KEYS.DAILY_AI_ENABLED)
     await storage.removeItem(STORAGE_KEYS.AI_DEPTH)
     return true
   } catch (error) {
@@ -152,7 +135,6 @@ export async function resetAISettings() {
 export async function getAllAISettings() {
   return {
     model: await getAIModel(),
-    dailyAIEnabled: await getDailyAIEnabled(),
     depth: await getAIDepth()
   }
 }
@@ -166,9 +148,6 @@ export async function setAllAISettings(settings) {
   try {
     if (settings.model !== undefined) {
       await setAIModel(settings.model)
-    }
-    if (settings.dailyAIEnabled !== undefined) {
-      await setDailyAIEnabled(settings.dailyAIEnabled)
     }
     if (settings.depth !== undefined) {
       await setAIDepth(settings.depth)

@@ -316,3 +316,120 @@ export async function clearDailyAIReading() {
   await storage.removeItem(DAILY_AI_READING_KEY)
 }
 
+/**
+ * 清除每日一抽数据（测试用）
+ */
+export async function clearDailyCard() {
+  const storage = getStorage()
+  await storage.removeItem(DAILY_CARD_KEY)
+}
+
+/**
+ * 清除所有每日一抽相关数据（包括每日卡牌和AI解读）
+ */
+export async function clearAllDailyData() {
+  await clearDailyCard()
+  await clearDailyAIReading()
+}
+
+// ==================== 牌库抽取状态功能 ====================
+
+const DRAWN_CARDS_KEY = 'tarot_drawn_cards_collection'
+
+/**
+ * 获取已抽取的卡牌集合
+ * 如果集合为空，尝试从历史记录中导入一次
+ */
+export async function getDrawnCardsCollection() {
+  const storage = getStorage()
+  const data = await storage.getItem(DRAWN_CARDS_KEY)
+
+  if (data) {
+    // 已有抽取状态集合，直接返回
+    return new Set(JSON.parse(data))
+  } else {
+    // 首次使用，从历史记录中导入已抽取的卡牌
+    const history = await getHistory()
+    const drawnSet = new Set()
+
+    // 遍历历史记录，收集所有抽取过的卡牌
+    for (const record of history) {
+      if (record.drawnCards && Array.isArray(record.drawnCards)) {
+        record.drawnCards.forEach(card => {
+          if (card.name_short) {
+            drawnSet.add(card.name_short)
+          }
+        })
+      }
+    }
+
+    // 保存到独立的抽取状态集合中
+    if (drawnSet.size > 0) {
+      await saveDrawnCardsCollection(drawnSet)
+    }
+
+    return drawnSet
+  }
+}
+
+/**
+ * 保存已抽取的卡牌集合
+ */
+async function saveDrawnCardsCollection(collection) {
+  const storage = getStorage()
+  await storage.setItem(DRAWN_CARDS_KEY, JSON.stringify(Array.from(collection)))
+}
+
+/**
+ * 标记卡牌为已抽取
+ */
+export async function markCardAsDrawn(nameShort) {
+  const collection = await getDrawnCardsCollection()
+  if (!collection.has(nameShort)) {
+    collection.add(nameShort)
+    await saveDrawnCardsCollection(collection)
+  }
+}
+
+/**
+ * 批量标记卡牌为已抽取
+ */
+export async function markCardsAsDrawn(nameShorts) {
+  const collection = await getDrawnCardsCollection()
+  let hasNew = false
+  nameShorts.forEach(nameShort => {
+    if (!collection.has(nameShort)) {
+      collection.add(nameShort)
+      hasNew = true
+    }
+  })
+  if (hasNew) {
+    await saveDrawnCardsCollection(collection)
+  }
+}
+
+/**
+ * 检查卡牌是否已被抽取
+ */
+export async function isCardDrawn(nameShort) {
+  const collection = await getDrawnCardsCollection()
+  return collection.has(nameShort)
+}
+
+/**
+ * 获取已抽取卡牌的数量
+ */
+export async function getDrawnCardsCount() {
+  const collection = await getDrawnCardsCollection()
+  return collection.size
+}
+
+/**
+ * 清空已抽取的卡牌集合
+ */
+export async function clearDrawnCardsCollection() {
+  const storage = getStorage()
+  await storage.removeItem(DRAWN_CARDS_KEY)
+}
+
+

@@ -20,8 +20,7 @@ const currentTheme = ref(getCurrentThemeConfig())
 const categories = [
   { id: 'all', name: '全部', nameEn: 'All' },
   { id: 'quick', name: '快速', nameEn: 'Quick' },
-  { id: 'advanced', name: '高级', nameEn: 'Advanced' },
-  { id: 'daily', name: '每日', nameEn: 'Daily' }
+  { id: 'advanced', name: '高级', nameEn: 'Advanced' }
 ]
 
 const filteredSpreads = computed(() => {
@@ -32,8 +31,6 @@ const filteredSpreads = computed(() => {
       return getQuickSpreads()
     case 'advanced':
       return getAdvancedSpreads()
-    case 'daily':
-      return allSpreads.filter(s => s.isDaily)
     default:
       return allSpreads
   }

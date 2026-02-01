@@ -1,7 +1,8 @@
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, onMounted, onUnmounted, computed } from 'vue'
 import { generateAIReading, getQuestionTypes, getDepthLevels } from '../utils/ai.js'
 import { aiAvailable as globalAIAvailable, aiModels as globalAIModels } from '../utils/aiState.js'
+import { getAIModel, getAIDepth } from '../utils/aiSettings.js'
 
 const props = defineProps({
   cards: {
@@ -11,6 +12,10 @@ const props = defineProps({
   spreadName: {
     type: String,
     default: ''
+  },
+  isDailyCard: {
+    type: Boolean,
+    default: false
   }
 })
 
@@ -21,9 +26,20 @@ const question = ref('')
 const questionType = ref('综合')
 const depth = ref('详细')
 const showOptions = ref(true)
+const showAdvanced = ref(false) // 是否显示高级选项
+const useDefaultSettings = ref(true) // 是否使用默认设置
 const showToast = ref(false)
 const toastMessage = ref('')
 const toastType = ref('info')
+
+// 保存 abort 函数，用于终止 AI 解读
+const abortAIReading = ref(null)
+// 标记是否已中止，用于停止处理流式更新
+const isAborted = ref(false)
+
+// 默认设置
+const defaultModel = ref('')
+const defaultDepth = ref('')
 
 // AI模型相关（直接使用全局状态）
 const availableModels = ref(globalAIModels.value)
@@ -36,11 +52,46 @@ const questionTypes = getQuestionTypes()
 // 解读深度列表
 const depthLevels = getDepthLevels()
 
-// 组件挂载时，使用全局已加载的模型列表
-onMounted(() => {
+// 计算当前默认设置的模型信息
+const currentDefaultModelInfo = computed(() => {
+  if (!defaultModel.value) return null
+  return availableModels.value.find(m => m.id === defaultModel.value)
+})
+
+// 组件挂载时，加载默认设置
+onMounted(async () => {
   availableModels.value = globalAIModels.value
-  if (availableModels.value.length > 0 && !selectedModel.value) {
-    selectedModel.value = availableModels.value[0].id
+
+  // 加载默认设置
+  try {
+    const savedModel = await getAIModel()
+    const savedDepth = await getAIDepth()
+
+    if (savedModel) {
+      defaultModel.value = savedModel
+      selectedModel.value = savedModel
+    } else if (availableModels.value.length > 0) {
+      defaultModel.value = availableModels.value[0].id
+      selectedModel.value = availableModels.value[0].id
+    }
+
+    if (savedDepth) {
+      defaultDepth.value = savedDepth
+      depth.value = savedDepth
+    }
+
+    // 如果是每日一抽，预设问题和问题类型
+    if (props.isDailyCard) {
+      question.value = '今日运势'
+      questionType.value = '综合'
+    }
+  } catch (error) {
+    console.error('加载默认设置失败:', error)
+    // 使用第一个模型作为默认
+    if (availableModels.value.length > 0) {
+      defaultModel.value = availableModels.value[0].id
+      selectedModel.value = availableModels.value[0].id
+    }
   }
 })
 
@@ -96,6 +147,9 @@ async function startAIReading() {
   })
 
   try {
+    // 重置中止标志
+    isAborted.value = false
+
     // 异步执行 AI 解读
     const result = await generateAIReading({
       cards: props.cards,
@@ -104,7 +158,12 @@ async function startAIReading() {
       questionType: questionType.value,
       depth: depth.value,
       model: selectedModel.value,
+      isDailyCard: props.isDailyCard,
       onStream: (data) => {
+        // 如果已中止，不再处理流式更新
+        if (isAborted.value) {
+          return
+        }
         emit('readingUpdate', {
           content: data.content,
           isStreaming: data.isStreaming,
@@ -112,6 +171,9 @@ async function startAIReading() {
         })
       }
     })
+
+    // 保存 abort 函数
+    abortAIReading.value = result.abort || null
 
     // 通知父组件解读完成
     emit('readingComplete', {
@@ -136,6 +198,37 @@ function close() {
   isHidden.value = false
   emit('close')
 }
+
+// 使用默认设置快速开始
+async function quickStart() {
+  useDefaultSettings.value = true
+  selectedModel.value = defaultModel.value
+  depth.value = defaultDepth.value
+  await startAIReading()
+}
+
+// 切换高级选项
+function toggleAdvanced() {
+  showAdvanced.value = !showAdvanced.value
+  useDefaultSettings.value = !showAdvanced.value
+}
+
+// 终止 AI 解读
+function stopReading() {
+  // 先设置中止标志，停止处理流式更新
+  isAborted.value = true
+
+  // 然后调用 abort 函数中止 AI 请求
+  if (abortAIReading.value && typeof abortAIReading.value === 'function') {
+    abortAIReading.value()
+    abortAIReading.value = null
+  }
+}
+
+// 暴露方法给父组件
+defineExpose({
+  stopReading
+})
 </script>
 
 <template>
@@ -156,62 +249,118 @@ function close() {
       <!-- 选项表单 -->
       <div v-else-if="showOptions" class="ai-options">
         <div class="ai-options-content">
-          <div class="form-group">
-            <label>📝 你的问题（可选）</label>
-            <textarea
-              v-model="question"
-              placeholder="例如：最近工作压力大，该如何调整？"
-              rows="3"
-              maxlength="200"
-            ></textarea>
-            <div class="char-count">{{ question.length }}/200</div>
-          </div>
-
-          <!-- AI模型选择 -->
-          <div class="form-group">
-            <label>🤖 AI 模型</label>
-            <div v-if="loadingModels" class="model-loading">
-              <div class="model-loading-spinner"></div>
-            </div>
-            <select v-else-if="availableModels.length > 0" v-model="selectedModel" class="model-select">
-              <option v-for="model in availableModels" :key="model.id" :value="model.id">
-                {{ model.label }} - {{ model.description }}
-              </option>
-            </select>
-            <div v-else class="model-error">
-              ⚠️ 无法加载AI模型列表
-            </div>
-          </div>
-
-          <div class="form-group">
-            <label>🎯 问题类型</label>
-            <div class="type-grid">
-              <button
-                v-for="type in questionTypes"
-                :key="type.value"
-                :class="['type-btn', { active: questionType === type.value }]"
-                @click="questionType = type.value"
-              >
-                <span class="type-icon">{{ type.icon }}</span>
-                <span class="type-label">{{ type.label }}</span>
+          <!-- 快速模式 -->
+          <div v-if="!showAdvanced" class="quick-mode">
+            <!-- 使用默认设置提示 -->
+            <div class="default-settings-hint">
+              <div class="hint-icon">⚙️</div>
+              <div class="hint-content">
+                <div class="hint-title">将使用默认设置</div>
+                <div class="hint-desc">
+                  模型：{{ currentDefaultModelInfo?.label || '加载中...' }} |
+                  深度：{{ defaultDepth || '详细' }}
+                </div>
+              </div>
+              <button class="btn-change-settings" @click="toggleAdvanced">
+                修改
               </button>
             </div>
+
+            <div class="form-group">
+              <label>📝 你的问题（可选）</label>
+              <textarea
+                v-model="question"
+                placeholder="例如：最近工作压力大，该如何调整？"
+                rows="3"
+                maxlength="200"
+              ></textarea>
+              <div class="char-count">{{ question.length }}/200</div>
+            </div>
+
+            <div class="form-group">
+              <label>🎯 问题类型</label>
+              <div class="type-grid">
+                <button
+                  v-for="type in questionTypes"
+                  :key="type.value"
+                  :class="['type-btn', { active: questionType === type.value }]"
+                  @click="questionType = type.value"
+                >
+                  <span class="type-icon">{{ type.icon }}</span>
+                  <span class="type-label">{{ type.label }}</span>
+                </button>
+              </div>
+            </div>
           </div>
 
-          <div class="form-group">
-            <label>📊 解读深度</label>
-            <div class="depth-options">
-              <div
-                v-for="level in depthLevels"
-                :key="level.value"
-                :class="['depth-option', { active: depth === level.value }]"
-                @click="depth = level.value"
-              >
-                <div class="depth-header">
-                  <span class="depth-label">{{ level.label }}</span>
-                  <span class="depth-time">{{ level.time }}</span>
+          <!-- 高级模式 -->
+          <div v-else class="advanced-mode">
+            <!-- 返回快速模式 -->
+            <div class="back-to-quick">
+              <button class="btn-back" @click="toggleAdvanced">
+                ← 返回快速模式
+              </button>
+            </div>
+
+            <div class="form-group">
+              <label>📝 你的问题（可选）</label>
+              <textarea
+                v-model="question"
+                placeholder="例如：最近工作压力大，该如何调整？"
+                rows="3"
+                maxlength="200"
+              ></textarea>
+              <div class="char-count">{{ question.length }}/200</div>
+            </div>
+
+            <!-- AI模型选择 -->
+            <div class="form-group">
+              <label>🤖 AI 模型（本次使用）</label>
+              <div class="setting-note">默认：{{ currentDefaultModelInfo?.label || '加载中...' }}</div>
+              <div v-if="loadingModels" class="model-loading">
+                <div class="model-loading-spinner"></div>
+              </div>
+              <select v-else-if="availableModels.length > 0" v-model="selectedModel" class="model-select">
+                <option v-for="model in availableModels" :key="model.id" :value="model.id">
+                  {{ model.label }} - {{ model.description }}
+                </option>
+              </select>
+              <div v-else class="model-error">
+                ⚠️ 无法加载AI模型列表
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label>🎯 问题类型</label>
+              <div class="type-grid">
+                <button
+                  v-for="type in questionTypes"
+                  :key="type.value"
+                  :class="['type-btn', { active: questionType === type.value }]"
+                  @click="questionType = type.value"
+                >
+                  <span class="type-icon">{{ type.icon }}</span>
+                  <span class="type-label">{{ type.label }}</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label>📊 解读深度（本次使用）</label>
+              <div class="setting-note">默认：{{ defaultDepth || '详细' }}</div>
+              <div class="depth-options">
+                <div
+                  v-for="level in depthLevels"
+                  :key="level.value"
+                  :class="['depth-option', { active: depth === level.value }]"
+                  @click="depth = level.value"
+                >
+                  <div class="depth-header">
+                    <span class="depth-label">{{ level.label }}</span>
+                    <span class="depth-time">{{ level.time }}</span>
+                  </div>
+                  <div class="depth-desc">{{ level.desc }}</div>
                 </div>
-                <div class="depth-desc">{{ level.desc }}</div>
               </div>
             </div>
           </div>
@@ -219,7 +368,10 @@ function close() {
 
         <div class="form-actions">
           <button class="btn-cancel" @click="close">取消</button>
-          <button class="btn-primary" @click="startAIReading">
+          <button v-if="!showAdvanced" class="btn-primary" @click="quickStart">
+            <span>⚡ 使用默认设置开始</span>
+          </button>
+          <button v-else class="btn-primary" @click="startAIReading">
             <span>开始解读</span>
           </button>
         </div>
@@ -320,7 +472,7 @@ function close() {
 .ai-options {
   display: flex;
   flex-direction: column;
-  max-height: 70vh;
+  max-height: 65vh;
   overflow: hidden;
 }
 
@@ -768,5 +920,97 @@ function close() {
   color: #e74c3c;
   font-size: 14px;
   text-align: center;
+}
+
+/* 快速模式样式 */
+.quick-mode {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.default-settings-hint {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  background: rgba(46, 204, 113, 0.1);
+  border: 1px solid rgba(46, 204, 113, 0.3);
+  border-radius: 12px;
+}
+
+.hint-icon {
+  font-size: 24px;
+}
+
+.hint-content {
+  flex: 1;
+}
+
+.hint-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: #2ecc71;
+  margin-bottom: 4px;
+}
+
+.hint-desc {
+  font-size: 12px;
+  opacity: 0.8;
+}
+
+.btn-change-settings {
+  padding: 6px 12px;
+  font-size: 12px;
+  background: rgba(46, 204, 113, 0.2);
+  border: 1px solid rgba(46, 204, 113, 0.4);
+  border-radius: 14px;
+  color: #2ecc71;
+  cursor: pointer;
+  transition: all 0.3s;
+  white-space: nowrap;
+}
+
+.btn-change-settings:hover {
+  background: rgba(46, 204, 113, 0.3);
+  border-color: rgba(46, 204, 113, 0.6);
+  transform: translateY(-1px);
+}
+
+/* 高级模式样式 */
+.advanced-mode {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.back-to-quick {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.btn-back {
+  padding: 6px 12px;
+  font-size: 12px;
+  background: rgba(52, 152, 219, 0.2);
+  border: 1px solid rgba(52, 152, 219, 0.4);
+  border-radius: 14px;
+  color: #3498db;
+  cursor: pointer;
+  transition: all 0.3s;
+}
+
+.btn-back:hover {
+  background: rgba(52, 152, 219, 0.3);
+  border-color: rgba(52, 152, 219, 0.6);
+  transform: translateY(-1px);
+}
+
+.setting-note {
+  font-size: 12px;
+  opacity: 0.7;
+  margin-top: -8px;
+  margin-bottom: 8px;
+  padding-left: 2px;
 }
 </style>

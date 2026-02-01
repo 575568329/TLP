@@ -61,7 +61,8 @@ export function getCardImageUrl(nameShort) {
     return `/img/card/${cardImageFileMap[nameShort]}`
   }
 
-  // 如果映射表中不存在，返回占位图
-  console.warn(`未找到卡牌图片映射: ${nameShort}`)
-  return '/img/card/0603205238985_00_93f05f199fe56df4354be531f1666b53.jpg' // 默认使用第一张牌
+  // 如果映射表中不存在，使用愚者牌（0号牌）作为通用占位图
+  // 愚者是最具代表性的塔罗牌，适合作为占位图
+  console.warn(`未找到卡牌图片映射: ${nameShort}，使用愚者牌作为占位图`)
+  return '/img/card/0603205238985_00_93f05f199fe56df4354be531f1666b53.jpg'
 }

@@ -5,10 +5,11 @@ import CardLibrary from './components/CardLibrary.vue'
 import TarotRules from './components/TarotRules.vue'
 import DrawHistory from './components/DrawHistory.vue'
 import Settings from './components/Settings.vue'
-import DailyCard from './components/DailyCard.vue'
 import BottomNav from './components/BottomNav.vue'
 import { initTheme } from './utils/theme.js'
 import { initializeAIService } from './utils/aiState.js'
+import { hasDrawnToday } from './utils/storage.js'
+import { cleanupDeprecatedSettings } from './utils/aiSettings.js'
 import './styles/design-system.css'
 
 const route = ref('')
@@ -33,20 +34,33 @@ onMounted(async () => {
   }
   window.addEventListener('switch-route', handleRouteChange)
 
+  // 检查今日是否已抽取每日一牌
+  const hasDrawnDaily = await hasDrawnToday()
+
   // 检查是否在 uTools 环境中
   if (window.utools) {
-    // 先设置默认路由，避免空白
-    route.value = 'tarot'
-
     // 尝试从 localStorage 恢复上次的路由（用于刷新场景）
+    let savedRoute = null
     try {
-      const savedRoute = localStorage.getItem('tarot_current_route')
-      if (savedRoute) {
-        route.value = savedRoute
-      }
+      savedRoute = localStorage.getItem('tarot_current_route')
     } catch (e) {
       // ignore
     }
+
+    // 如果没有保存的路由，根据今日是否已抽取决定默认路由
+    if (!savedRoute) {
+      savedRoute = hasDrawnDaily ? 'tarot' : 'daily'
+      // 如果是每日一抽，设置标记
+      if (savedRoute === 'daily') {
+        try {
+          localStorage.setItem('tarot_select_daily_spread', 'true')
+        } catch (e) {
+          // ignore
+        }
+      }
+    }
+
+    route.value = savedRoute
 
     window.utools.onPluginEnter((action) => {
       route.value = action.code || 'tarot'
@@ -67,13 +81,18 @@ onMounted(async () => {
       }
     })
   } else {
-    // 开发环境默认显示抽卡页面
-    route.value = 'tarot'
+    // 开发环境默认显示抽卡页面，如果今日未抽取则显示每日一抽
+    route.value = hasDrawnDaily ? 'tarot' : 'daily'
   }
 
   // 异步初始化 AI 服务（不阻塞路由）
   initializeAIService().catch(error => {
     console.error('AI 服务初始化失败:', error)
+  })
+
+  // 清理废弃的设置数据（不阻塞应用启动）
+  cleanupDeprecatedSettings().catch(error => {
+    if (import.meta.env.DEV) console.error('清理废弃设置失败:', error)
   })
 
   // 清理函数
@@ -83,7 +102,25 @@ onMounted(async () => {
 })
 
 function handleNavigate(newRoute) {
-  route.value = newRoute
+  // 如果是每日一抽路由，设置标记并保持为 daily 路由
+  if (newRoute === 'daily') {
+    try {
+      localStorage.setItem('tarot_select_daily_spread', 'true')
+    } catch (e) {
+      // ignore
+    }
+    route.value = 'daily'
+  } else if (newRoute === 'tarot') {
+    // 如果是普通抽卡，清除每日牌阵标记
+    try {
+      localStorage.removeItem('tarot_select_daily_spread')
+    } catch (e) {
+      // ignore
+    }
+    route.value = 'tarot'
+  } else {
+    route.value = newRoute
+  }
 }
 
 // 打赏弹窗控制
@@ -104,8 +141,8 @@ function handleDonateImageError(event) {
 
 <template>
   <div class="app-container">
-    <template v-if="route === 'tarot'">
-      <TarotDraw :enterAction="enterAction"></TarotDraw>
+    <template v-if="route === 'tarot' || route === 'daily'">
+      <TarotDraw :key="route" :enterAction="enterAction"></TarotDraw>
     </template>
     <template v-if="route === 'library'">
       <CardLibrary :enterAction="enterAction"></CardLibrary>
@@ -118,9 +155,6 @@ function handleDonateImageError(event) {
     </template>
     <template v-if="route === 'settings'">
       <Settings :enterAction="enterAction"></Settings>
-    </template>
-    <template v-if="route === 'daily'">
-      <DailyCard :enterAction="enterAction"></DailyCard>
     </template>
 
     <!-- 底部导航栏 -->

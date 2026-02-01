@@ -1,7 +1,7 @@
 <script setup>
 import { ref, onMounted, onUnmounted } from 'vue'
 import { getRandomCards, fisherYatesShuffle } from '../api/tarot.js'
-import { saveDrawRecord, getSpreadSelection, saveSpreadSelection, updateHistoryAIReading } from '../utils/storage.js'
+import { saveDrawRecord, getSpreadSelection, saveSpreadSelection, updateHistoryAIReading, hasDrawnToday, getDailyCard, saveDailyCard, getDailyAIReading, saveDailyAIReading, clearAllDailyData, markCardsAsDrawn } from '../utils/storage.js'
 import { onLanguageChanged, getLanguage } from '../utils/language.js'
 import { getCardImageUrl } from '../utils/cardHelpers.js'
 import { cardImageFileMap } from '../utils/cardImageFileMap.js'
@@ -34,7 +34,10 @@ const deckCardImages = ref([])
 const revealedCount = ref(0)
 const aiModalKey = ref(0)
 const drawResultRef = ref(null)
+const aiModalRef = ref(null) // AI解读弹窗引用
 const currentRecordId = ref(null) // 当前记录ID，用于更新AI解读
+const hasDrawnDailyCard = ref(false) // 今日是否已抽每日一牌
+const isDailySpread = ref(false) // 当前是否是每日牌阵
 
 // AI解读相关状态
 const aiReading = ref({
@@ -61,10 +64,108 @@ function generateRandomDeckImages() {
   }))
 }
 
+// 获取每日问候语
+function getDailyMessage() {
+  const hour = new Date().getHours()
+  if (hour < 6) return '夜深了，愿今夜的好梦伴你入眠'
+  if (hour < 9) return '早安，愿今天的塔罗指引给你力量'
+  if (hour < 12) return '上午好，让塔罗为你开启美好的一天'
+  if (hour < 14) return '中午好，愿塔罗的智慧指引你的午后'
+  if (hour < 18) return '下午好，让塔罗为你点亮前行的路'
+  if (hour < 22) return '晚上好，愿塔罗的指引陪伴你的夜晚'
+  return '夜深了，愿塔罗的智慧照亮你的梦境'
+}
+
 const meditationGuide = ref(null)
 
 // 监听语言变化
 let unbindLanguageChanged
+let unbindRouteChanged
+
+// 提取的公共函数：加载每日牌阵（如果需要）
+async function loadDailySpreadIfNeeded() {
+  const shouldSelectDaily = localStorage.getItem('tarot_select_daily_spread')
+  if (shouldSelectDaily !== 'true') {
+    return false
+  }
+
+  try {
+    // 自动选择每日牌阵
+    const dailySpread = (await import('../utils/spreads.js')).spreads.daily
+    selectedSpread.value = dailySpread
+    isDailySpread.value = true
+
+    // 检查今天是否已抽过
+    const hasDrawn = await hasDrawnToday()
+    if (hasDrawn) {
+      const dailyCard = await getDailyCard()
+      if (dailyCard) {
+        // 直接显示今日已抽的牌
+        cards.value = [dailyCard]
+        selectedCards.value = [dailyCard]
+        hasDrawnDailyCard.value = true
+        phase.value = 'result'
+
+        // 尝试加载缓存的AI解读
+        const cachedReading = await getDailyAIReading()
+        if (cachedReading && cachedReading.reading) {
+          aiReading.value = {
+            loading: false,
+            content: cachedReading.reading,
+            streamingContent: '',
+            isStreaming: false,
+            reasoning: '',
+            question: '今日运势',
+            questionType: '综合',
+            depth: '详细',
+            model: cachedReading.model,
+            error: '',
+            hasError: false
+          }
+        }
+
+        // 清除标记
+        localStorage.removeItem('tarot_select_daily_spread')
+        return true
+      }
+    } else {
+      // 今天未抽，清除标记并准备开始抽卡
+      localStorage.removeItem('tarot_select_daily_spread')
+      return true
+    }
+  } catch (e) {
+    console.error('加载每日牌阵失败:', e)
+    return false
+  }
+}
+
+// 路由切换时重置状态
+async function handleRouteChange() {
+  // 清空所有状态
+  phase.value = 'start'
+  cards.value = []
+  selectedCards.value = []
+  clearAIReading()
+  generateRandomDeckImages()
+
+  // 检查是否需要自动选择每日牌阵
+  const dailyLoaded = await loadDailySpreadIfNeeded()
+  if (dailyLoaded) return
+
+  // 正常加载保存的牌阵
+  try {
+    const savedSpread = await getSpreadSelection()
+    if (savedSpread && !savedSpread.isDaily) {
+      selectedSpread.value = savedSpread
+      isDailySpread.value = false
+    } else {
+      selectedSpread.value = null
+      isDailySpread.value = false
+    }
+  } catch (e) {
+    console.error('路由切换后加载牌阵失败:', e)
+  }
+}
 
 onMounted(async () => {
   unbindLanguageChanged = onLanguageChanged((newLang) => {
@@ -74,9 +175,33 @@ onMounted(async () => {
     }
   })
 
-  const savedSpread = await getSpreadSelection()
-  if (savedSpread) {
-    selectedSpread.value = savedSpread
+  // 监听路由切换事件
+  unbindRouteChanged = () => {
+    handleRouteChange()
+  }
+  window.addEventListener('switch-route', unbindRouteChanged)
+
+  // 检查是否需要自动选择每日牌阵
+  const dailyLoaded = await loadDailySpreadIfNeeded()
+  if (dailyLoaded) {
+    generateRandomDeckImages()
+    return
+  }
+
+  // 正常加载保存的牌阵
+  try {
+    const savedSpread = await getSpreadSelection()
+    if (savedSpread && !savedSpread.isDaily) {
+      // 只有当保存的牌阵不是每日牌阵时才加载
+      selectedSpread.value = savedSpread
+      isDailySpread.value = false
+    } else {
+      // 如果保存的是每日牌阵或没有保存牌阵，保持未选择状态
+      selectedSpread.value = null
+      isDailySpread.value = false
+    }
+  } catch (e) {
+    console.error('加载牌阵失败:', e)
   }
 
   generateRandomDeckImages()
@@ -85,6 +210,9 @@ onMounted(async () => {
 onUnmounted(() => {
   if (unbindLanguageChanged) {
     unbindLanguageChanged()
+  }
+  if (unbindRouteChanged) {
+    window.removeEventListener('switch-route', unbindRouteChanged)
   }
 })
 
@@ -105,11 +233,47 @@ async function reloadCards() {
 // 选择牌阵
 async function handleSelectSpread(spread) {
   selectedSpread.value = spread
+  isDailySpread.value = spread.isDaily || false
   showSpreadSelector.value = false
-  await saveSpreadSelection(spread)
+  // 只有非每日牌阵才保存到牌阵选择中
+  if (!spread.isDaily) {
+    await saveSpreadSelection(spread)
+  }
 
   if (spread.isDaily) {
-    startMeditation()
+    // 每日牌阵，检查是否已抽过
+    const hasDrawn = await hasDrawnToday()
+    if (hasDrawn) {
+      // 今天已抽过，直接显示结果
+      const dailyCard = await getDailyCard()
+      if (dailyCard) {
+        cards.value = [dailyCard]
+        selectedCards.value = [dailyCard]
+        hasDrawnDailyCard.value = true
+        phase.value = 'result'
+
+        // 尝试加载缓存的AI解读
+        const cachedReading = await getDailyAIReading()
+        if (cachedReading && cachedReading.reading) {
+          aiReading.value = {
+            loading: false,
+            content: cachedReading.reading,
+            streamingContent: '',
+            isStreaming: false,
+            reasoning: '',
+            question: '今日运势',
+            questionType: '综合',
+            depth: '详细',
+            model: cachedReading.model,
+            error: '',
+            hasError: false
+          }
+        }
+      }
+    } else {
+      // 今天未抽，开始抽卡
+      startMeditation()
+    }
   } else {
     phase.value = 'start'
   }
@@ -124,7 +288,18 @@ function showSpreadSelectorModal() {
 async function startDraw() {
   if (!selectedSpread.value) {
     selectedSpread.value = { id: 'triple', cardCount: 3, name: '三张牌阵' }
+    isDailySpread.value = false
   }
+
+  // 如果是每日牌阵，检查是否已抽过
+  if (isDailySpread.value) {
+    const hasDrawn = await hasDrawnToday()
+    if (hasDrawn) {
+      showError('今天已经抽过每日一牌了，明天再来吧！')
+      return
+    }
+  }
+
   startMeditation()
 }
 
@@ -143,6 +318,23 @@ function onMeditationSkip() {
   drawCards()
 }
 
+// 清空AI解读状态
+function clearAIReading() {
+  aiReading.value = {
+    loading: false,
+    content: '',
+    streamingContent: '',
+    isStreaming: false,
+    reasoning: '',
+    question: '',
+    questionType: '',
+    depth: '',
+    model: '',
+    error: '',
+    hasError: false
+  }
+}
+
 // 抽取卡牌
 async function drawCards() {
   loading.value = true
@@ -153,6 +345,12 @@ async function drawCards() {
     selectedCards.value = []
     revealedCount.value = 0
     phase.value = 'revealing'
+
+    // 清空上一次的AI解读内容
+    clearAIReading()
+
+    // 如果是每日牌阵，标记为已抽过（但不立即保存，等抽卡完成后再保存）
+    hasDrawnDailyCard.value = isDailySpread.value
 
     await revealCards()
   } catch (error) {
@@ -180,6 +378,16 @@ async function saveResult() {
   const mainCard = selectedCards.value[0] || cards.value[0]
   const record = await saveDrawRecord(cards.value, mainCard)
   currentRecordId.value = record.id // 保存记录ID
+
+  // 标记抽取的卡牌为已抽取（用于牌库显示）
+  const drawnNameShorts = cards.value.map(card => card.name_short)
+  await markCardsAsDrawn(drawnNameShorts)
+
+  // 如果是每日牌阵，保存到 dailyCard 存储
+  if (isDailySpread.value) {
+    await saveDailyCard(mainCard)
+  }
+
   phase.value = 'result'
 }
 
@@ -188,6 +396,7 @@ function restart() {
   phase.value = 'start'
   cards.value = []
   selectedCards.value = []
+  clearAIReading() // 清空AI解读状态
   generateRandomDeckImages()
 }
 
@@ -197,6 +406,7 @@ function fullRestart() {
   cards.value = []
   selectedCards.value = []
   selectedSpread.value = null
+  clearAIReading() // 清空AI解读状态
   generateRandomDeckImages()
 }
 
@@ -248,6 +458,20 @@ function closeAIModal() {
   }
 }
 
+// 终止AI解读
+function stopAIReading() {
+  if (aiReading.value.loading) {
+    // 调用 AIGuideModal 的终止方法来中止 AI 流式输出
+    if (aiModalRef.value && typeof aiModalRef.value.stopReading === 'function') {
+      aiModalRef.value.stopReading()
+    }
+    // 清空AI解读状态
+    clearAIReading()
+    // 关闭弹窗
+    showAIModal.value = false
+  }
+}
+
 // AI解读开始
 function handleAIReadingStart(params) {
   if (import.meta.env.DEV) console.log('🔵 AI解读开始', params)
@@ -257,8 +481,8 @@ function handleAIReadingStart(params) {
     streamingContent: '',
     isStreaming: true,
     reasoning: '',
-    question: params.question,
-    questionType: params.questionType,
+    question: isDailySpread.value ? '今日运势' : params.question,
+    questionType: isDailySpread.value ? '综合' : params.questionType,
     depth: params.depth,
     model: params.model,
     error: '',
@@ -274,9 +498,8 @@ function handleAIReadingUpdate(data) {
   if (data.reasoning) {
     aiReading.value.reasoning = data.reasoning
   }
-  if (aiReading.value.loading && data.content) {
-    aiReading.value.loading = false
-  }
+  // 保持 loading 状态为 true，直到流式输出完成
+  // 移除了错误的逻辑：if (aiReading.value.loading && data.content) { aiReading.value.loading = false }
 
   // 通知 DrawResult 组件滚动
   if (drawResultRef.value) {
@@ -291,6 +514,16 @@ function handleAIReadingComplete(data) {
   aiReading.value.loading = false
   aiReading.value.isStreaming = false
   aiReading.value.streamingContent = ''
+
+  // 如果是每日一抽，保存AI解读到每日缓存
+  if (isDailySpread.value) {
+    saveDailyAIReading({
+      content: data.content,
+      model: aiReading.value.model
+    }).catch(err => {
+      if (import.meta.env.DEV) console.error('保存每日AI解读失败:', err)
+    })
+  }
 
   // 更新历史记录中的AI解读
   if (currentRecordId.value) {
@@ -325,6 +558,22 @@ function closeCardDetail() {
   showCardDetail.value = false
   detailCard.value = null
 }
+
+// 清除每日一抽数据（测试功能）
+async function clearDailyData() {
+  try {
+    await clearAllDailyData()
+    hasDrawnDailyCard.value = false
+    clearAIReading()
+    // 重置到开始页面，准备重新抽取
+    phase.value = 'start'
+    cards.value = []
+    selectedCards.value = []
+    if (import.meta.env.DEV) console.log('✅ 每日一抽数据已清除')
+  } catch (error) {
+    console.error('清除每日一抽数据失败:', error)
+  }
+}
 </script>
 
 <template>
@@ -353,8 +602,14 @@ function closeCardDetail() {
         <p class="subtitle">聆听内心的声音，揭示命运的指引</p>
       </div>
 
+      <!-- 每日一抽提示 -->
+      <div v-if="isDailySpread" class="daily-badge">
+        <span class="daily-icon">📅</span>
+        <span class="daily-text">每日一抽</span>
+      </div>
+
       <!-- 当前选择的牌阵 -->
-      <div v-if="selectedSpread" class="current-spread">
+      <div v-if="selectedSpread && !isDailySpread" class="current-spread">
         <div class="spread-info">
           <span class="spread-icon">{{ selectedSpread.icon || '🎴' }}</span>
           <div class="spread-details">
@@ -375,6 +630,9 @@ function closeCardDetail() {
         :phase="phase"
         :loading="loading"
         :selectedSpread="selectedSpread"
+        :isDailySpread="isDailySpread"
+        :hasAIReading="!!aiReading.content"
+        :aiLoading="aiReading.loading"
         @selectSpread="showSpreadSelectorModal"
         @startDraw="startDraw"
       />
@@ -403,10 +661,15 @@ function closeCardDetail() {
           :phase="phase"
           :loading="loading"
           :selectedSpread="selectedSpread"
+          :isDailySpread="isDailySpread"
+          :hasAIReading="!!aiReading.content"
+          :aiLoading="aiReading.loading"
           @restart="restart"
           @fullRestart="fullRestart"
           @openAIModal="openAIModal"
           @openShareModal="openShareModal"
+          @stopAIReading="stopAIReading"
+          @clearDailyData="clearDailyData"
         />
       </div>
     </div>
@@ -421,10 +684,12 @@ function closeCardDetail() {
 
     <!-- AI解读弹窗 -->
     <AIGuideModal
+      ref="aiModalRef"
       v-show="showAIModal"
       :key="aiModalKey"
       :cards="selectedCards"
       :spreadName="selectedSpread?.name"
+      :isDailyCard="isDailySpread"
       @close="closeAIModal"
       @startReading="handleAIReadingStart"
       @readingUpdate="handleAIReadingUpdate"
@@ -482,10 +747,8 @@ function closeCardDetail() {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   position: relative;
-  padding: 15px 20px;
-  overflow: hidden;
+  padding: 30px 20px 25px;
 }
 
 .header {
@@ -493,6 +756,8 @@ function closeCardDetail() {
   margin-bottom: 20px;
   z-index: 2;
   flex-shrink: 0;
+  align-self: center;
+  width: 100%;
 }
 
 .title-main {
@@ -521,6 +786,44 @@ function closeCardDetail() {
   margin-top: 4px;
 }
 
+/* 每日一抽提示 */
+.daily-badge {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 20px;
+  background: linear-gradient(135deg, rgba(243, 156, 18, 0.12), rgba(230, 126, 34, 0.12));
+  border: 1.5px solid rgba(243, 156, 18, 0.35);
+  border-radius: 26px;
+  margin-bottom: 12px;
+  backdrop-filter: blur(10px);
+  animation: dailyGlow 3s ease-in-out infinite;
+  flex-shrink: 0;
+  align-self: center;
+}
+
+@keyframes dailyGlow {
+  0%, 100% {
+    box-shadow: 0 0 15px rgba(243, 156, 18, 0.2);
+  }
+  50% {
+    box-shadow: 0 0 25px rgba(243, 156, 18, 0.35);
+  }
+}
+
+.daily-icon {
+  font-size: 1.4em;
+  filter: drop-shadow(0 0 8px rgba(243, 156, 18, 0.5));
+}
+
+.daily-text {
+  font-size: 16px;
+  font-weight: 700;
+  color: #f39c12;
+  letter-spacing: 2px;
+  text-shadow: 0 0 10px rgba(243, 156, 18, 0.4);
+}
+
 /* 当前牌阵信息 */
 .current-spread {
   display: flex;
@@ -530,9 +833,10 @@ function closeCardDetail() {
   background: rgba(243, 156, 18, 0.08);
   border: 1px solid rgba(243, 156, 18, 0.25);
   border-radius: 22px;
-  margin-bottom: 18px;
+  margin-bottom: 12px;
   backdrop-filter: blur(10px);
   flex-shrink: 0;
+  align-self: center;
 }
 
 .spread-info {
@@ -608,12 +912,26 @@ function closeCardDetail() {
 /* 移动端优化 */
 @media (max-width: 480px) {
   .phase-start {
-    padding: 12px 15px;
+    padding: 25px 15px 20px;
     max-height: calc(100vh - 50px);
   }
 
   .title-main {
     font-size: 2em;
+  }
+
+  .daily-badge {
+    padding: 8px 16px;
+    margin-bottom: 12px;
+  }
+
+  .daily-icon {
+    font-size: 1.2em;
+  }
+
+  .daily-text {
+    font-size: 14px;
+    letter-spacing: 1.5px;
   }
 
   /* 结果页面按钮容器移动端优化 */

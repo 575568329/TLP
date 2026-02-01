@@ -1,6 +1,7 @@
 <script setup>
 import { ref } from 'vue'
 import { getCardImageUrl } from '../utils/cardHelpers.js'
+import { showSuccess, showError } from '../utils/useToast.js'
 
 const props = defineProps({
   card: {
@@ -50,7 +51,7 @@ ${hashtags}
 
   try {
     await navigator.clipboard.writeText(text)
-    alert('✅ 已复制到剪贴板！\n\n可以粘贴到微信、朋友圈、微博等社交平台分享')
+    showSuccess('已复制到剪贴板！可粘贴到微信、朋友圈、微博等社交平台分享', 3000)
   } catch (err) {
     // 降级：使用传统方法
     const textarea = document.createElement('textarea')
@@ -63,9 +64,9 @@ ${hashtags}
     document.body.removeChild(textarea)
 
     if (success) {
-      alert('✅ 已复制到剪贴板！')
+      showSuccess('已复制到剪贴板！', 2000)
     } else {
-      alert('❌ 复制失败，请手动复制')
+      showError('复制失败，请手动复制', 3000)
     }
   }
 }
@@ -171,14 +172,14 @@ async function generateShareImage() {
           link.href = url
           link.click()
           URL.revokeObjectURL(url)
-          alert('✅ 分享图片已生成并下载！\n\n可以分享到社交平台了')
+          showSuccess('分享图片已生成并下载！可以分享到社交平台了', 3000)
         }
       })
     }
 
     img.onerror = () => {
-      // 图片加载失败，直接下载
-      alert('❌ 图片加载失败，请检查网络连接')
+      // 图片加载失败
+      showError('图片加载失败，请检查网络连接', 3000)
     }
   } catch (error) {
     console.error('生成分享图片失败:', error)

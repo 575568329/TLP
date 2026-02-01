@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, watch, onMounted, onUnmounted } from 'vue'
 
 const props = defineProps({
   currentRoute: {
@@ -12,6 +12,11 @@ const emit = defineEmits(['navigate', 'openDonate'])
 
 const activeTab = ref(props.currentRoute)
 const showLabel = ref(false) // 默认不显示标签
+
+// 监听 currentRoute 的变化，保持同步
+watch(() => props.currentRoute, (newRoute) => {
+  activeTab.value = newRoute
+})
 
 // 监听路由变化
 let routeChangeHandler = null
@@ -43,16 +48,16 @@ function handleDonateClick() {
 // 导航项配置
 const navItems = [
   {
-    key: 'tarot',
-    icon: '🔮',
-    label: '抽卡',
-    labelEn: 'Draw'
-  },
-  {
     key: 'daily',
     icon: '📅',
     label: '每日',
     labelEn: 'Daily'
+  },
+  {
+    key: 'tarot',
+    icon: '🔮',
+    label: '抽卡',
+    labelEn: 'Draw'
   },
   {
     key: 'library',

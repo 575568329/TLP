@@ -446,6 +446,7 @@ body {
 
 .pattern-symbol {
   font-size: 48px;
+  line-height: 1;
   color: rgba(243, 156, 18, 0.4);
   text-shadow: 0 0 20px rgba(243, 156, 18, 0.3);
   animation: pulse 3s ease-in-out infinite;

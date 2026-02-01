@@ -117,10 +117,10 @@ export const spreads = {
 }
 
 /**
- * 获取牌阵列表
+ * 获取牌阵列表（不包含每日牌阵）
  */
 export function getSpreadList() {
-  return Object.values(spreads)
+  return Object.values(spreads).filter(spread => !spread.isDaily)
 }
 
 /**

@@ -1,8 +1,8 @@
 <script setup>
 import { ref, onMounted, onUnmounted, computed } from 'vue'
 import { getAllCards } from '../api/tarot.js'
-import { onLanguageChanged, getLanguage, toggleLanguage } from '../utils/language.js'
-import { isFavorite, toggleFavorite, getFavorites } from '../utils/storage.js'
+import { onLanguageChanged, getLanguage } from '../utils/language.js'
+import { isFavorite, toggleFavorite, getFavorites, getDrawnCardsCollection } from '../utils/storage.js'
 import { getTypeName, getCardImageUrl } from '../utils/cardHelpers.js'
 
 const loading = ref(true)
@@ -12,6 +12,7 @@ const selectedCard = ref(null)
 const filterType = ref('all')
 const showFavoritesOnly = ref(false)
 const favorites = ref(new Set())
+const drawnCards = ref(new Set())
 const currentLang = ref(getLanguage())
 
 // 监听语言变化
@@ -21,6 +22,7 @@ onMounted(() => {
   // 初始加载数据
   loadCards()
   loadFavorites()
+  loadDrawnCards()
 
   // 监听语言变化
   unbindLanguageChanged = onLanguageChanged((newLang) => {
@@ -39,6 +41,13 @@ onUnmounted(() => {
 async function loadFavorites() {
   const favs = await getFavorites()
   favorites.value = new Set(favs.map(f => f.name_short))
+}
+
+// 加载已抽取的卡牌（从独立的抽取状态集合中读取）
+async function loadDrawnCards() {
+  // 从独立的抽取状态集合中获取所有已抽取的卡牌
+  const collection = await getDrawnCardsCollection()
+  drawnCards.value = collection
 }
 
 // 加载卡牌数据
@@ -126,6 +135,11 @@ function checkIsFavorite(nameShort) {
   return favorites.value.has(nameShort)
 }
 
+// 检查卡片是否已抽取
+function checkIsDrawn(nameShort) {
+  return drawnCards.value.has(nameShort)
+}
+
 // 切换收藏状态
 async function handleToggleFavorite(card, event) {
   event.stopPropagation() // 阻止触发查看详情
@@ -145,6 +159,9 @@ async function handleToggleFavorite(card, event) {
     <div class="header">
       <h1>📚 {{ currentLang === 'zh' ? '塔罗牌库' : 'Tarot Library' }}</h1>
       <p>{{ currentLang === 'zh' ? '探索所有塔罗牌的含义' : 'Explore all tarot cards' }}</p>
+      <p class="drawn-progress">
+        {{ currentLang === 'zh' ? '已抽取' : 'Drawn' }}: {{ drawnCards.size }} / 78
+      </p>
     </div>
 
     <!-- 搜索和过滤 -->
@@ -180,6 +197,7 @@ async function handleToggleFavorite(card, event) {
         v-for="card in filteredCards"
         :key="card.name"
         class="card-item"
+        :class="{ drawn: checkIsDrawn(card.name_short) }"
         @click="viewCard(card)"
       >
         <button
@@ -191,14 +209,26 @@ async function handleToggleFavorite(card, event) {
           {{ checkIsFavorite(card.name_short) ? '❤️' : '🤍' }}
         </button>
         <div class="card-image">
-          <img
-            :src="getCardImageUrl(card.name_short)"
-            :alt="card.name"
-            @error="(e) => { e.target.style.display='none'; e.target.nextElementSibling.style.display='flex' }"
-          />
-          <div class="card-placeholder" style="display: none;">
-            <span>{{ card.name.charAt(0) }}</span>
+          <!-- 未抽取：显示背面 -->
+          <div v-if="!checkIsDrawn(card.name_short)" class="card-back">
+            <div class="card-back-pattern">
+              <div class="pattern-inner">
+                <div class="pattern-circle"></div>
+                <div class="pattern-symbol">☾</div>
+              </div>
+            </div>
           </div>
+          <!-- 已抽取：显示正面图片 -->
+          <template v-else>
+            <img
+              :src="getCardImageUrl(card.name_short)"
+              :alt="card.name"
+              @error="(e) => { e.target.style.display='none'; e.target.nextElementSibling.style.display='flex' }"
+            />
+            <div class="card-placeholder" style="display: none;">
+              <span>{{ card.name.charAt(0) }}</span>
+            </div>
+          </template>
         </div>
         <div class="card-info">
           <div class="card-name">{{ card.name }}</div>
@@ -213,11 +243,23 @@ async function handleToggleFavorite(card, event) {
         <button class="close-btn" @click="closeDetail">×</button>
         <div class="detail-header">
           <div class="detail-image">
-            <img
-              :src="getCardImageUrl(selectedCard.name_short)"
-              :alt="selectedCard.name"
-              @error="(e) => e.target.style.display='none'"
-            />
+            <!-- 未抽取：显示背面 -->
+            <div v-if="!checkIsDrawn(selectedCard.name_short)" class="card-back">
+              <div class="card-back-pattern">
+                <div class="pattern-inner">
+                  <div class="pattern-circle"></div>
+                  <div class="pattern-symbol">☾</div>
+                </div>
+              </div>
+            </div>
+            <!-- 已抽取：显示正面图片 -->
+            <template v-else>
+              <img
+                :src="getCardImageUrl(selectedCard.name_short)"
+                :alt="selectedCard.name"
+                @error="(e) => e.target.style.display='none'"
+              />
+            </template>
           </div>
           <div class="detail-info">
             <h2>{{ selectedCard.name }}</h2>
@@ -225,18 +267,27 @@ async function handleToggleFavorite(card, event) {
           </div>
         </div>
         <div class="detail-meanings">
-          <div class="meaning-block">
-            <h4>⬆️ {{ currentLang === 'zh' ? '正位含义' : 'Upright Meaning' }}</h4>
-            <p>{{ selectedCard.meaning_up || (currentLang === 'zh' ? '暂无' : 'N/A') }}</p>
+          <!-- 未抽取：显示提示信息 -->
+          <div v-if="!checkIsDrawn(selectedCard.name_short)" class="meaning-block undraw-hint">
+            <div class="hint-icon">✨</div>
+            <h4>{{ currentLang === 'zh' ? '命运待揭晓' : 'Mystery Awaits' }}</h4>
+            <p>{{ currentLang === 'zh' ? '这张牌的缘分还未到来，当命运的齿轮转动时，它的真意将为你展现' : 'The card\'s destiny has not yet arrived. When the wheels of fate turn, its true meaning shall be revealed' }}</p>
           </div>
-          <div class="meaning-block">
-            <h4>⬇️ {{ currentLang === 'zh' ? '逆位含义' : 'Reversed Meaning' }}</h4>
-            <p>{{ selectedCard.meaning_rev || (currentLang === 'zh' ? '暂无' : 'N/A') }}</p>
-          </div>
-          <div class="meaning-block" v-if="selectedCard.desc">
-            <h4>📖 {{ currentLang === 'zh' ? '详细说明' : 'Description' }}</h4>
-            <p>{{ selectedCard.desc }}</p>
-          </div>
+          <!-- 已抽取：显示含义 -->
+          <template v-else>
+            <div class="meaning-block">
+              <h4>⬆️ {{ currentLang === 'zh' ? '正位含义' : 'Upright Meaning' }}</h4>
+              <p>{{ selectedCard.meaning_up || (currentLang === 'zh' ? '暂无' : 'N/A') }}</p>
+            </div>
+            <div class="meaning-block">
+              <h4>⬇️ {{ currentLang === 'zh' ? '逆位含义' : 'Reversed Meaning' }}</h4>
+              <p>{{ selectedCard.meaning_rev || (currentLang === 'zh' ? '暂无' : 'N/A') }}</p>
+            </div>
+            <div class="meaning-block" v-if="selectedCard.desc">
+              <h4>📖 {{ currentLang === 'zh' ? '详细说明' : 'Description' }}</h4>
+              <p>{{ selectedCard.desc }}</p>
+            </div>
+          </template>
         </div>
       </div>
     </div>
@@ -260,11 +311,20 @@ async function handleToggleFavorite(card, event) {
   margin-bottom: 10px;
   background: linear-gradient(45deg, #f39c12, #e74c3c);
   -webkit-background-clip: text;
+  background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 
 .header p {
   opacity: 0.8;
+}
+
+.drawn-progress {
+  margin-top: 8px;
+  font-size: 14px;
+  color: #f39c12;
+  font-weight: 600;
+  letter-spacing: 0.5px;
 }
 
 .filters {
@@ -352,17 +412,23 @@ async function handleToggleFavorite(card, event) {
 
 .cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 20px;
+  grid-template-columns: repeat(auto-fill, 154px);
+  gap: 16px;
+  justify-content: center;
 }
 
 .card-item {
   position: relative;
   background: rgba(255, 255, 255, 0.05);
   border-radius: 10px;
-  padding: 15px;
+  padding: 10px;
   cursor: pointer;
   transition: all 0.3s;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 154px;
+  align-self: center;
 }
 
 .card-item:hover {
@@ -370,12 +436,17 @@ async function handleToggleFavorite(card, event) {
   background: rgba(255, 255, 255, 0.1);
 }
 
+.card-item.drawn {
+  border: 1px solid rgba(243, 156, 18, 0.3);
+  box-shadow: 0 0 15px rgba(243, 156, 18, 0.1);
+}
+
 .btn-card-favorite {
   position: absolute;
-  top: 8px;
-  right: 8px;
-  width: 28px;
-  height: 28px;
+  top: 6px;
+  right: 6px;
+  width: 26px;
+  height: 26px;
   border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 50%;
   background: rgba(0, 0, 0, 0.4);
@@ -386,7 +457,7 @@ async function handleToggleFavorite(card, event) {
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 2;
+  z-index: 10;
   box-shadow: 0 0 10px rgba(0, 0, 0, 0.3);
 }
 
@@ -404,24 +475,59 @@ async function handleToggleFavorite(card, event) {
 }
 
 .card-image {
-  width: 100%;
-  aspect-ratio: 2/3;
+  width: 134px;
+  height: 225px;
   border-radius: 8px;
   overflow: hidden;
   background: rgba(0, 0, 0, 0.3);
-  margin-bottom: 10px;
+  margin-bottom: 8px;
   position: relative;
+  flex-shrink: 0;
 }
 
 .card-image img {
   width: 100%;
   height: 100%;
   object-fit: contain;
+  display: block;
+  border-radius: 8px;
+}
+
+.card-image .card-back {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* 卡牌背面完整样式 */
+.card-back {
+  width: 100%;
+  height: 100%;
+  border-radius: 8px;
+  border: 2px solid rgba(243, 156, 18, 0.5);
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.5), inset 0 0 20px rgba(243, 156, 18, 0.15);
+  background: linear-gradient(145deg, #1a1a2e 0%, #16213e 50%, #1a1a2e 100%);
+  position: relative;
+  overflow: hidden;
+}
+
+/* 保持背面图案为正方形并居中 */
+.card-back .pattern-inner {
+  /* 使用相对单位，确保不超过容器 */
+  width: 70%;
+  /* 通过 aspect-ratio 确保是正方形 */
+  aspect-ratio: 1 / 1;
+  /* 覆盖全局的固定高度 */
+  height: auto !important;
+  /* 防止内容溢出 */
+  overflow: hidden;
 }
 
 .card-placeholder {
-  width: 100%;
-  height: 100%;
+  width: 134px;
+  height: 225px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -429,17 +535,29 @@ async function handleToggleFavorite(card, event) {
   background: linear-gradient(135deg, #2c3e50, #34495e);
 }
 
+.card-info {
+  width: 100%;
+  flex-shrink: 0;
+  padding-top: 8px;
+  text-align: center;
+}
+
 .card-name {
   font-size: 14px;
   font-weight: bold;
-  margin-bottom: 5px;
+  margin-bottom: 4px;
   text-align: center;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
+  hyphens: auto;
 }
 
 .card-type {
   font-size: 12px;
   text-align: center;
   opacity: 0.7;
+  word-wrap: break-word;
+  overflow-wrap: break-word;
 }
 
 .modal-overlay {
@@ -502,12 +620,20 @@ async function handleToggleFavorite(card, event) {
   border-radius: 10px;
   overflow: hidden;
   flex-shrink: 0;
+  position: relative;
 }
 
 .detail-image img {
   width: 100%;
   height: 100%;
   object-fit: contain;
+}
+
+/* 详情弹窗中的卡牌背面 */
+.detail-image .card-back {
+  width: 100%;
+  height: 100%;
+  border-radius: 10px;
 }
 
 .detail-info h2 {
@@ -544,5 +670,118 @@ async function handleToggleFavorite(card, event) {
   margin: 0;
   line-height: 1.6;
   opacity: 0.9;
+}
+
+/* 未解锁提示样式 - 神秘风格 */
+.meaning-block.undraw-hint {
+  text-align: center;
+  background: linear-gradient(135deg, rgba(155, 89, 182, 0.1), rgba(243, 156, 18, 0.08));
+  border: 1px solid rgba(155, 89, 182, 0.3);
+  position: relative;
+  overflow: hidden;
+}
+
+.meaning-block.undraw-hint::before {
+  content: '';
+  position: absolute;
+  top: -50%;
+  left: -50%;
+  width: 200%;
+  height: 200%;
+  background: radial-gradient(circle, rgba(243, 156, 18, 0.1) 0%, transparent 70%);
+}
+
+.meaning-block.undraw-hint .hint-icon {
+  font-size: 56px;
+  margin-bottom: 15px;
+  opacity: 1;
+  filter: drop-shadow(0 0 20px rgba(243, 156, 18, 0.6));
+  position: relative;
+  z-index: 1;
+}
+
+.meaning-block.undraw-hint h4 {
+  background: linear-gradient(45deg, #9b59b6, #f39c12);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  margin-bottom: 12px;
+  font-size: 18px;
+  font-weight: 600;
+  position: relative;
+  z-index: 1;
+}
+
+.meaning-block.undraw-hint p {
+  opacity: 0.85;
+  font-size: 14px;
+  line-height: 1.8;
+  font-style: italic;
+  color: rgba(255, 255, 255, 0.9);
+  position: relative;
+  z-index: 1;
+}
+
+/* ==================== 响应式优化 ==================== */
+
+/* 小屏幕设备（< 380px） */
+@media (max-width: 379px) {
+  .cards-grid {
+    grid-template-columns: repeat(auto-fill, 140px);
+    gap: 12px;
+  }
+
+  .card-item {
+    width: 140px;
+    padding: 8px;
+  }
+
+  .card-image {
+    width: 124px;
+    height: 208px;
+  }
+
+  .card-image .card-back,
+  .card-placeholder {
+    width: 124px;
+    height: 208px;
+  }
+
+  .card-name {
+    font-size: 13px;
+  }
+
+  .card-type {
+    font-size: 11px;
+  }
+}
+
+/* 超小屏幕设备（< 340px） */
+@media (max-width: 339px) {
+  .cards-grid {
+    grid-template-columns: 1fr; /* 单列显示 */
+    gap: 12px;
+    padding: 0 12px;
+  }
+
+  .card-item {
+    width: auto;
+    max-width: 200px;
+    margin: 0 auto;
+  }
+
+  .card-image {
+    width: 100%;
+    max-width: 134px;
+    height: 225px;
+    margin: 0 auto 8px;
+  }
+
+  .card-image .card-back,
+  .card-placeholder {
+    width: 100%;
+    max-width: 134px;
+    height: 225px;
+  }
 }
 </style>

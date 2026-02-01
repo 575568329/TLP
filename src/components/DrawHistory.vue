@@ -5,8 +5,10 @@ import { getLanguage, onLanguageChanged } from '../utils/language.js'
 import { analyzeHistory } from '../utils/statistics.js'
 import { getTypeName } from '../utils/cardHelpers.js'
 import { renderMarkdown } from '../utils/markdown.js'
+import { showSuccess } from '../utils/useToast.js'
 import StatisticsPanel from './StatisticsPanel.vue'
 import CalendarView from './CalendarView.vue'
+import ConfirmDialog from './ConfirmDialog.vue'
 import { getAllCardsLocal } from '../api/tarot.js'
 
 const history = ref([])
@@ -15,6 +17,11 @@ const currentLang = ref(getLanguage())
 const showStatistics = ref(true)
 const viewMode = ref('list') // 'list' 或 'calendar'
 const expandedGroups = ref({}) // 跟踪每个分组的展开状态
+
+// 确认对话框状态
+const showDeleteConfirm = ref(false)
+const showClearConfirm = ref(false)
+const recordToDelete = ref(null)
 
 // 为每个记录跟踪当前显示的卡片
 const displayedCards = reactive({}) // { recordId: cardObject }
@@ -86,19 +93,29 @@ async function loadHistory() {
 }
 
 // 删除单条记录
-async function handleDelete(id) {
-  if (confirm('确定删除这条记录吗？')) {
-    await deleteRecord(id)
+function handleDelete(id) {
+  recordToDelete.value = id
+  showDeleteConfirm.value = true
+}
+
+async function confirmDelete() {
+  if (recordToDelete.value) {
+    await deleteRecord(recordToDelete.value)
     await loadHistory()
+    showSuccess('记录已删除', 2000)
+    recordToDelete.value = null
   }
 }
 
 // 清空所有记录
-async function handleClearAll() {
-  if (confirm('确定清空所有历史记录吗？此操作不可恢复！')) {
-    await clearHistory()
-    await loadHistory()
-  }
+function handleClearAll() {
+  showClearConfirm.value = true
+}
+
+async function confirmClearAll() {
+  await clearHistory()
+  await loadHistory()
+  showSuccess('所有历史记录已清空', 2000)
 }
 
 // 获取记录当前显示的卡片（补全缺失的牌意信息）
@@ -264,6 +281,27 @@ function isDisplayedCard(record, card) {
         </transition>
       </div>
     </div>
+
+    <!-- 确认对话框 -->
+    <ConfirmDialog
+      v-model:show="showDeleteConfirm"
+      title="确认删除"
+      message="确定要删除这条记录吗？删除后无法恢复。"
+      confirm-text="删除"
+      cancel-text="取消"
+      type="danger"
+      @confirm="confirmDelete"
+    />
+
+    <ConfirmDialog
+      v-model:show="showClearConfirm"
+      title="确认清空"
+      message="确定要清空所有历史记录吗？此操作不可恢复！"
+      confirm-text="清空"
+      cancel-text="取消"
+      type="danger"
+      @confirm="confirmClearAll"
+    />
   </div>
 </template>
 
