@@ -11,6 +11,7 @@ import { initializeAIService } from './utils/aiState.js'
 import { hasDrawnToday } from './utils/storage.js'
 import { cleanupDeprecatedSettings } from './utils/aiSettings.js'
 import './styles/design-system.css'
+import donateImage from '/img/zs.png'
 
 const route = ref('')
 const enterAction = ref({})
@@ -173,7 +174,7 @@ function handleDonateImageError(event) {
         <p class="donate-subtitle">您的支持是我持续开发的动力</p>
 
         <div class="donate-image-container">
-          <img src="/img/zs.png" alt="打赏二维码" class="donate-qr-code" @error="handleDonateImageError">
+          <img :src="donateImage" alt="打赏二维码" class="donate-qr-code" @error="handleDonateImageError">
         </div>
 
         <div class="donate-tips">

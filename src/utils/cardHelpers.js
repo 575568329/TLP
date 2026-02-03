@@ -56,13 +56,14 @@ export function getTypeName(type, lang = 'zh') {
  * @returns {string} 图片URL
  */
 export function getCardImageUrl(nameShort) {
-  // 使用本地图片
-  if (cardImageFileMap[nameShort]) {
-    return `/img/card/${cardImageFileMap[nameShort]}`
+  // 获取图片文件名
+  const imageFile = cardImageFileMap[nameShort] || '00.jpg'
+
+  // 在 uTools 环境中使用相对路径，其他环境使用绝对路径
+  if (window.utools) {
+    return `./img/card/${imageFile}`
   }
 
-  // 如果映射表中不存在，使用愚者牌（0号牌）作为通用占位图
-  // 愚者是最具代表性的塔罗牌，适合作为占位图
-  console.warn(`未找到卡牌图片映射: ${nameShort}，使用愚者牌作为占位图`)
-  return '/img/card/0603205238985_00_93f05f199fe56df4354be531f1666b53.jpg'
+  // 开发环境或普通 web 环境使用绝对路径
+  return `/img/card/${imageFile}`
 }
