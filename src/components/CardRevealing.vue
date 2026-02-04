@@ -67,21 +67,23 @@ const props = defineProps({
 .phase-revealing .cards-container {
   flex: 1;
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   align-items: flex-start;
-  gap: 20px;
+  gap: 15px;
   margin: 0;
-  max-width: 600px;
+  max-width: 900px;
   padding: 0 20px;
   overflow-y: auto;
 }
 
 .card-mystery {
-  width: 160px;
-  height: 250px;
+  width: clamp(120px, 16vw, 160px);
+  height: clamp(180px, 24vw, 250px);
   position: relative;
   cursor: pointer;
   transition: all 0.3s ease;
+  aspect-ratio: 2 / 3;
 }
 
 .card-back-only {
@@ -129,5 +131,35 @@ const props = defineProps({
   box-shadow:
     0 0 30px rgba(243, 156, 18, 0.5),
     inset 0 0 30px rgba(243, 156, 18, 0.2);
+}
+
+/* 移动端优化 */
+@media (max-width: 768px) {
+  .phase-revealing .cards-container {
+    gap: 12px;
+    max-width: 100%;
+  }
+
+  .card-mystery {
+    width: clamp(100px, 30vw, 130px);
+    height: clamp(150px, 45vw, 195px);
+  }
+}
+
+/* 超小屏幕优化（凯尔特十字等10张牌的牌阵） */
+@media (max-width: 480px) {
+  .phase-revealing .cards-container {
+    gap: 10px;
+    padding: 0 10px;
+  }
+
+  .card-mystery {
+    width: clamp(80px, 31vw, 110px);
+    height: clamp(120px, 46.5vw, 165px);
+  }
+
+  .card-back-only {
+    border-width: 1.5px;
+  }
 }
 </style>

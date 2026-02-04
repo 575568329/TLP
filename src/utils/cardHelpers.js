@@ -59,11 +59,7 @@ export function getCardImageUrl(nameShort) {
   // 获取图片文件名
   const imageFile = cardImageFileMap[nameShort] || '00.jpg'
 
-  // 在 uTools 环境中使用相对路径，其他环境使用绝对路径
-  if (window.utools) {
-    return `./img/card/${imageFile}`
-  }
-
-  // 开发环境或普通 web 环境使用绝对路径
-  return `/img/card/${imageFile}`
+  // 使用相对路径，因为 vite.config.js 设置了 base: './'
+  // 这样在 dist 目录下通过 Live Server 访问时路径正确
+  return `./img/card/${imageFile}`
 }
