@@ -34,7 +34,7 @@ function close() {
 <template>
   <div v-if="show && card" class="modal-overlay" @click="close">
     <div class="modal-content" @click.stop>
-      <button class="modal-close-btn" @click="close">×</button>
+      <button class="close-btn" @click="close">×</button>
 
       <div class="detail-header">
         <div class="detail-image">
@@ -73,10 +73,36 @@ function close() {
 
 /* 卡牌详情弹窗特殊样式 */
 .modal-content {
+  background: linear-gradient(135deg, #1a1a2e, #16213e);
+  border-radius: 15px;
+  padding: 30px;
   max-width: 600px;
-  width: 90%;
-  max-height: 85vh;
+  max-height: 80vh;
   overflow-y: auto;
+  position: relative;
+}
+
+.close-btn {
+  position: absolute;
+  top: 15px;
+  right: 15px;
+  width: 30px;
+  height: 30px;
+  border: none;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  border-radius: 50%;
+  font-size: 20px;
+  cursor: pointer;
+  transition: all 0.3s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.close-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
 }
 
 .detail-header {
@@ -92,9 +118,7 @@ function close() {
   border-radius: 10px;
   overflow: hidden;
   flex-shrink: 0;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5),
-              0 0 0 1px rgba(243, 156, 18, 0.3);
-  background: linear-gradient(135deg, #1a1a2e, #16213e);
+  position: relative;
 }
 
 .detail-image img {
@@ -106,77 +130,43 @@ function close() {
 .detail-info h2 {
   margin: 0 0 10px 0;
   font-size: 24px;
-  color: #f39c12;
 }
 
 .detail-type {
   display: inline-block;
   padding: 5px 15px;
   background: rgba(243, 156, 18, 0.2);
-  border: 1px solid rgba(243, 156, 18, 0.3);
   border-radius: 15px;
   font-size: 14px;
-  color: #f39c12;
 }
 
 .detail-meanings {
   display: flex;
   flex-direction: column;
   gap: 15px;
-  max-height: 60vh;
-  /* overflow-y: auto; */
-  padding-right: 8px;
-}
-
-/* 自定义滚动条样式 */
-.detail-meanings::-webkit-scrollbar {
-  width: 6px;
-}
-
-.detail-meanings::-webkit-scrollbar-track {
-  background: rgba(255, 255, 255, 0.05);
-  border-radius: 3px;
-}
-
-.detail-meanings::-webkit-scrollbar-thumb {
-  background: rgba(243, 156, 18, 0.3);
-  border-radius: 3px;
-}
-
-.detail-meanings::-webkit-scrollbar-thumb:hover {
-  background: rgba(243, 156, 18, 0.5);
 }
 
 .meaning-block {
   background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.1);
   padding: 15px;
   border-radius: 10px;
-  backdrop-filter: blur(10px);
 }
 
 .meaning-block h4 {
-  margin: 0 0 12px 0;
+  margin: 0 0 10px 0;
   color: #f39c12;
-  font-size: 16px;
 }
 
 .meaning-block p {
   margin: 0;
-  line-height: 1.8;
+  line-height: 1.6;
   opacity: 0.9;
-  font-size: 14px;
 }
 
 /* 移动端优化 */
 @media (max-width: 480px) {
   .modal-content {
     padding: 20px;
-    max-height: 90vh;
-  }
-
-  .detail-meanings {
-    max-height: 50vh;
   }
 
   .detail-header {
@@ -191,18 +181,6 @@ function close() {
 
   .detail-info h2 {
     font-size: 20px;
-  }
-
-  .meaning-block {
-    padding: 12px;
-  }
-
-  .meaning-block h4 {
-    font-size: 14px;
-  }
-
-  .meaning-block p {
-    font-size: 13px;
   }
 }
 </style>
